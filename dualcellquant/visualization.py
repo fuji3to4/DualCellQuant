@@ -159,6 +159,26 @@ def annotate_ids(img: Image.Image, masks: np.ndarray) -> Image.Image:
         draw.text((x, y), text, fill=(255, 255, 0), font=font, anchor="mm")
     return img
 
+def build_roi_preview(
+    target_img: Image.Image,
+    masks: np.ndarray,
+    selected_labels: list,
+    rect_bool: np.ndarray,
+) -> Image.Image:
+    """Draw a rectangle outline and highlight selected cells over the target image."""
+    from .core import extract_single_channel, pil_to_numpy
+    gray = extract_single_channel(pil_to_numpy(target_img), "gray")
+    sel_bool = np.isin(masks, selected_labels) if selected_labels else np.zeros_like(masks, dtype=bool)
+    overlay = colorize_overlay(gray, masks, sel_bool)
+    if rect_bool is not None and rect_bool.any():
+        draw = ImageDraw.Draw(overlay)
+        ys, xs = np.where(rect_bool)
+        x0, x1 = int(xs.min()), int(xs.max())
+        y0, y1 = int(ys.min()), int(ys.max())
+        draw.rectangle([x0, y0, x1, y1], outline=(255, 255, 0), width=1)
+    overlay = annotate_ids(overlay, masks)
+    return overlay
+
 def arr01_to_pil_for_preview(arr: np.ndarray) -> Image.Image:
     a = arr
     eps = 1e-6

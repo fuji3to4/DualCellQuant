@@ -52,6 +52,7 @@ from .visualization import (
     plot_radial_profile_with_peaks,
     save_radial_profile_grid_png,
     build_radial_profile_grid_image,
+    build_roi_preview,
 )
 
 # Tracking functions
@@ -99,6 +100,7 @@ __all__ = [
     "plot_radial_profile_with_peaks",
     "save_radial_profile_grid_png",
     "build_radial_profile_grid_image",
+    "build_roi_preview",
     # Tracking
     "relabel_to_previous",
     "track_sequence",
