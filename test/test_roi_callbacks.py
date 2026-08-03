@@ -76,4 +76,51 @@ result3 = build_roi_and_quantify(
 assert result3[3].empty
 print("  OK")
 
+print("Test 7: recompute_roi_preview treats a None coordinate (emptied Number box) as 0")
+nx0, ny0, nx1, ny1, preview, text = recompute_roi_preview(tgt_img, masks, None, 1, 7, 7)
+assert (nx0, ny0, nx1, ny1) == (0, 1, 7, 7)
+assert isinstance(preview, Image.Image)
+assert text == "Selected cells: 1"
+print("  OK")
+
+print("Test 8: recompute_roi_preview treats None in every coordinate position as 0")
+for pos in range(4):
+    args = [1, 1, 7, 7]
+    args[pos] = None
+    nx0, ny0, nx1, ny1, preview, text = recompute_roi_preview(tgt_img, masks, *args)
+    # Mirror select_masks_in_rect's own normalization: None -> 0, then each
+    # axis pair is independently sorted (x0,x1) and (y0,y1).
+    coerced = [0 if a is None else a for a in args]
+    ex0, ex1 = sorted((coerced[0], coerced[2]))
+    ey0, ey1 = sorted((coerced[1], coerced[3]))
+    assert (nx0, ny0, nx1, ny1) == (ex0, ey0, ex1, ey1)
+    assert isinstance(preview, Image.Image)
+print("  OK")
+
+print("Test 9: build_roi_and_quantify does not raise with a None coordinate")
+result4 = build_roi_and_quantify(
+    tgt_img, ref_img, masks, None, 1, 7, 7,
+    0.0, 100.0, 0,
+    tgt_mask, ref_mask,
+    "gray", "gray", 1.0, 1.0,
+    False, "rolling", 50, 5.0, False, "min-max",
+    None, None, 1e-6,
+)
+assert len(result4) == 8
+assert list(result4[3]["label"]) == [1]
+print("  OK")
+
+print("Test 10: build_roi_and_quantify does not raise with all coordinates None")
+result5 = build_roi_and_quantify(
+    tgt_img, ref_img, masks, None, None, None, None,
+    0.0, 100.0, 0,
+    tgt_mask, ref_mask,
+    "gray", "gray", 1.0, 1.0,
+    False, "rolling", 50, 5.0, False, "min-max",
+    None, None, 1e-6,
+)
+assert len(result5) == 8
+assert result5[3].empty
+print("  OK")
+
 print("\nAll ROI callback logic tests passed")
