@@ -38,6 +38,7 @@ from .radial import (
     radial_profile_single,
     radial_profile_all_cells,
     compute_radial_peak_difference,
+    select_masks_in_rect,
 )
 
 # Visualization functions
@@ -87,6 +88,7 @@ __all__ = [
     "radial_profile_single",
     "radial_profile_all_cells",
     "compute_radial_peak_difference",
+    "select_masks_in_rect",
     # Visualization
     "colorize_overlay",
     "vivid_label_image",
