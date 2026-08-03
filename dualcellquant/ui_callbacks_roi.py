@@ -100,6 +100,7 @@ def create_roi_callbacks(components: dict) -> None:
     roi_tgt_select_img = components['roi_tgt_select_img']
     roi_ref_select_img = components['roi_ref_select_img']
     roi_pending_corner_state = components['roi_pending_corner_state']
+    roi_save_flag = components['roi_save_flag']
     roi_selected_labels_text = components['roi_selected_labels_text']
     roi_clear_btn = components['roi_clear_btn']
     roi_load_btn = components['roi_load_btn']
@@ -125,18 +126,54 @@ def create_roi_callbacks(components: dict) -> None:
     }}
     """
 
+    # Same as _save_roi_js but gated by a leading flag argument: the click-surface
+    # .select() handler fires this .then() after EVERY click on either image,
+    # including the first click of a two-click rectangle (where _on_select_click
+    # only records a pending corner and leaves roi_x0..y1 untouched). Without the
+    # gate, that first click would immediately re-save whatever roi_x0..y1
+    # currently hold (e.g. 0,0,0,0 right after an image upload), silently
+    # clobbering a previously saved rectangle. The flag is truthy only when
+    # _on_select_click actually completed a rectangle (the second click).
+    _save_roi_js_gated = f"""
+    (flag, x0, y0, x1, y1) => {{
+        if (!flag) return;
+        try {{
+            const k = '{settings_key}';
+            const raw = localStorage.getItem(k);
+            const s = raw ? JSON.parse(raw) : {{}};
+            s.roi_x0 = x0; s.roi_y0 = y0; s.roi_x1 = x1; s.roi_y1 = y1;
+            localStorage.setItem(k, JSON.stringify(s));
+        }} catch (e) {{
+            console.warn('Failed to save ROI rectangle:', e);
+        }}
+    }}
+    """
+
+    # Used together with fn=_on_load_saved on a SINGLE event (not via .then()).
+    # Gradio calls this client-side first with the current frontend values of
+    # `inputs` (tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1) followed
+    # by the current values of `outputs` (ignored here); its return value
+    # (matching `inputs` length/order) becomes the actual argument list sent to
+    # the backend fn in the SAME round-trip. tgt/ref/masks_state are echoed back
+    # unchanged (masks_state is a server-side gr.State with no meaningful
+    # client-side interpretation); roi_x0..y1 are overridden from localStorage.
+    # This single fn+js event is required (rather than a JS-only dep chained
+    # into a .then()) because Gradio's frontend only processes trigger_after
+    # chaining out of a *backend* response handler: a JS-only (fn=None) dep
+    # never produces one, so a .then() chained after it never fires, and a
+    # gr.State "reset" returned from a JS-only dep never reaches the server.
     _load_roi_js = f"""
-    () => {{
+    (tgt, ref, masks, x0, y0, x1, y1) => {{
         try {{
             const raw = localStorage.getItem('{settings_key}');
             if (raw) {{
                 const s = JSON.parse(raw);
-                return [s.roi_x0 ?? 0, s.roi_y0 ?? 0, s.roi_x1 ?? 0, s.roi_y1 ?? 0, null];
+                return [tgt, ref, masks, s.roi_x0 ?? 0, s.roi_y0 ?? 0, s.roi_x1 ?? 0, s.roi_y1 ?? 0];
             }}
         }} catch (e) {{
             console.warn('Failed to load saved ROI rectangle:', e);
         }}
-        return [0, 0, 0, 0, null];
+        return [tgt, ref, masks, 0, 0, 0, 0];
     }}
     """
 
@@ -171,11 +208,13 @@ def create_roi_callbacks(components: dict) -> None:
     def _on_select_click(evt: gr.SelectData, tgt_img, ref_img, masks, pending_corner):
         x, y = evt.index
         if pending_corner is None:
-            # First click: remember it, don't change the rectangle yet.
-            return ((x, y), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+            # First click: remember it, don't change the rectangle yet. Save
+            # flag is falsy (0): nothing about the saved rectangle changed.
+            return ((x, y), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), 0)
         x0, y0 = pending_corner
         nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text = recompute_roi_preview(tgt_img, ref_img, masks, x0, y0, x, y)
-        return None, nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text
+        # Second click completes the rectangle: save flag is truthy (1).
+        return None, nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text, 1
 
     # Both images share one click state machine: clicking either one contributes
     # a corner to the same rectangle, since ROI selection is common to both.
@@ -185,13 +224,13 @@ def create_roi_callbacks(components: dict) -> None:
             inputs=[tgt, ref, masks_state, roi_pending_corner_state],
             outputs=[
                 roi_pending_corner_state, roi_x0, roi_y0, roi_x1, roi_y1,
-                roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text,
+                roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text, roi_save_flag,
             ],
         ).then(
             fn=None,
-            inputs=[roi_x0, roi_y0, roi_x1, roi_y1],
+            inputs=[roi_save_flag, roi_x0, roi_y0, roi_x1, roi_y1],
             outputs=[],
-            js=_save_roi_js,
+            js=_save_roi_js_gated,
         )
 
     def _on_numbers_change(tgt_img, ref_img, masks, x0, y0, x1, y1):
@@ -234,19 +273,34 @@ def create_roi_callbacks(components: dict) -> None:
         js=_save_roi_js,
     )
 
+    def _on_load_saved(tgt_img, ref_img, masks, x0, y0, x1, y1):
+        # By the time this backend fn runs, _load_roi_js has already replaced
+        # x0..y1 (its return value becomes this call's actual arguments) with
+        # whatever was in localStorage, so this simply recomputes the preview
+        # against the loaded rectangle and clears any pending corner click.
+        tgt_preview, ref_preview, text = _on_numbers_change(tgt_img, ref_img, masks, x0, y0, x1, y1)
+        return x0, y0, x1, y1, None, tgt_preview, ref_preview, text
+
     # "Load Saved ROI": pull roi_x0..y1 back out of localStorage on demand
     # (rather than automatically on page load / image upload) so the user
     # decides when a saved rectangle should apply to the currently loaded
     # image. Discards any in-progress pending corner click.
+    #
+    # This is a single event combining both `js=` and `fn=` (NOT a `.then()`
+    # chain): Gradio runs `_load_roi_js` client-side first, and its return
+    # value becomes the argument list for `fn=_on_load_saved` in the same
+    # round-trip. That's required here because a chained `.then()` off a
+    # JS-only (fn=None) dep never fires (Gradio's frontend only chains
+    # trigger_after out of a backend response handler), and a gr.State
+    # "reset" returned from a JS-only dep never reaches the server anyway.
     roi_load_btn.click(
-        fn=None,
-        inputs=[],
-        outputs=[roi_x0, roi_y0, roi_x1, roi_y1, roi_pending_corner_state],
-        js=_load_roi_js,
-    ).then(
-        fn=_on_numbers_change,
+        fn=_on_load_saved,
         inputs=[tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1],
-        outputs=[roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text],
+        outputs=[
+            roi_x0, roi_y0, roi_x1, roi_y1, roi_pending_corner_state,
+            roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text,
+        ],
+        js=_load_roi_js,
     )
 
     def _on_image_swap(tgt_img, ref_img):

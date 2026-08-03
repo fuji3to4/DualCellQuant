@@ -282,6 +282,7 @@ def build_ui():
                                 roi_clear_btn = gr.Button("Clear ROI")
                                 roi_load_btn = gr.Button("Load Saved ROI")
                             roi_pending_corner_state = gr.State()
+                            roi_save_flag = gr.Number(value=0, visible=False, precision=0)
                             roi_selected_labels_text = gr.Markdown("Selected cells: (none)")
 
                             run_roi_btn = gr.Button("Build ROI Radial Mask & Quantify")
@@ -303,6 +304,7 @@ def build_ui():
                             'roi_x0': roi_x0, 'roi_y0': roi_y0, 'roi_x1': roi_x1, 'roi_y1': roi_y1,
                             'roi_tgt_select_img': roi_tgt_select_img, 'roi_ref_select_img': roi_ref_select_img,
                             'roi_pending_corner_state': roi_pending_corner_state,
+                            'roi_save_flag': roi_save_flag,
                             'roi_selected_labels_text': roi_selected_labels_text,
                             'roi_clear_btn': roi_clear_btn, 'roi_load_btn': roi_load_btn,
                             'settings_key': SETTINGS_KEY,
