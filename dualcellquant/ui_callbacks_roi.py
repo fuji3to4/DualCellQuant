@@ -182,11 +182,26 @@ def create_roi_callbacks(components: dict) -> None:
         ],
     )
 
+    def _on_image_swap(tgt_img, ref_img):
+        # A new Target/Reference image invalidates any in-progress rectangle:
+        # a pending first corner (or already-set coordinates) refers to pixels
+        # in the old image and, if left in place, would silently combine with
+        # a click on the new image to produce a meaningless rectangle. Reset
+        # both click-surface images to the fresh raw images (clearing any
+        # leftover overlay on either) and clear the rectangle state entirely.
+        return tgt_img, ref_img, 0, 0, 0, 0, None
+
     # Keep the click-surface images in sync with the actual Target/Reference
-    # inputs (new upload, or the "Try sample images" Examples) so they never
-    # show a stale image or a leftover overlay from a previous image.
-    tgt.change(fn=lambda img: img, inputs=[tgt], outputs=[roi_tgt_select_img])
-    ref.change(fn=lambda img: img, inputs=[ref], outputs=[roi_ref_select_img])
+    # inputs (new upload, or the "Try sample images" Examples).
+    for comp in (tgt, ref):
+        comp.change(
+            fn=_on_image_swap,
+            inputs=[tgt, ref],
+            outputs=[
+                roi_tgt_select_img, roi_ref_select_img,
+                roi_x0, roi_y0, roi_x1, roi_y1, roi_pending_corner_state,
+            ],
+        )
 
     def _on_build(tgt_img, ref_img, masks, x0, y0, x1, y1, rin, rout, rmino,
                   tmask, rmask, tchan, rchan, pw, ph,
