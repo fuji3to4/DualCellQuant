@@ -102,6 +102,43 @@ def create_roi_callbacks(components: dict) -> None:
     roi_pending_corner_state = components['roi_pending_corner_state']
     roi_selected_labels_text = components['roi_selected_labels_text']
     roi_clear_btn = components['roi_clear_btn']
+    roi_load_btn = components['roi_load_btn']
+    settings_key = components['settings_key']
+
+    # Explicit localStorage read/write for the ROI rectangle. Deliberately
+    # NOT wired to a generic .change() auto-persist loop: _on_image_swap
+    # resets roi_x0..y1 to 0 on every image upload, and if that reset were
+    # auto-saved it would destroy the previously saved rectangle. Saving
+    # only happens at the points below, which represent a real, user-chosen
+    # rectangle rather than an incidental reset.
+    _save_roi_js = f"""
+    (x0, y0, x1, y1) => {{
+        try {{
+            const k = '{settings_key}';
+            const raw = localStorage.getItem(k);
+            const s = raw ? JSON.parse(raw) : {{}};
+            s.roi_x0 = x0; s.roi_y0 = y0; s.roi_x1 = x1; s.roi_y1 = y1;
+            localStorage.setItem(k, JSON.stringify(s));
+        }} catch (e) {{
+            console.warn('Failed to save ROI rectangle:', e);
+        }}
+    }}
+    """
+
+    _load_roi_js = f"""
+    () => {{
+        try {{
+            const raw = localStorage.getItem('{settings_key}');
+            if (raw) {{
+                const s = JSON.parse(raw);
+                return [s.roi_x0 ?? 0, s.roi_y0 ?? 0, s.roi_x1 ?? 0, s.roi_y1 ?? 0, null];
+            }}
+        }} catch (e) {{
+            console.warn('Failed to load saved ROI rectangle:', e);
+        }}
+        return [0, 0, 0, 0, null];
+    }}
+    """
 
     run_roi_btn = components['run_roi_btn']
     roi_tar_overlay = components['roi_tar_overlay']
@@ -150,6 +187,11 @@ def create_roi_callbacks(components: dict) -> None:
                 roi_pending_corner_state, roi_x0, roi_y0, roi_x1, roi_y1,
                 roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text,
             ],
+        ).then(
+            fn=None,
+            inputs=[roi_x0, roi_y0, roi_x1, roi_y1],
+            outputs=[],
+            js=_save_roi_js,
         )
 
     def _on_numbers_change(tgt_img, ref_img, masks, x0, y0, x1, y1):
@@ -166,6 +208,11 @@ def create_roi_callbacks(components: dict) -> None:
             fn=_on_numbers_change,
             inputs=[tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1],
             outputs=[roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text],
+        ).then(
+            fn=None,
+            inputs=[roi_x0, roi_y0, roi_x1, roi_y1],
+            outputs=[],
+            js=_save_roi_js,
         )
 
     def _on_clear(tgt_img, ref_img):
@@ -180,6 +227,26 @@ def create_roi_callbacks(components: dict) -> None:
             roi_x0, roi_y0, roi_x1, roi_y1,
             roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text, roi_pending_corner_state,
         ],
+    ).then(
+        fn=None,
+        inputs=[roi_x0, roi_y0, roi_x1, roi_y1],
+        outputs=[],
+        js=_save_roi_js,
+    )
+
+    # "Load Saved ROI": pull roi_x0..y1 back out of localStorage on demand
+    # (rather than automatically on page load / image upload) so the user
+    # decides when a saved rectangle should apply to the currently loaded
+    # image. Discards any in-progress pending corner click.
+    roi_load_btn.click(
+        fn=None,
+        inputs=[],
+        outputs=[roi_x0, roi_y0, roi_x1, roi_y1, roi_pending_corner_state],
+        js=_load_roi_js,
+    ).then(
+        fn=_on_numbers_change,
+        inputs=[tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1],
+        outputs=[roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text],
     )
 
     def _on_image_swap(tgt_img, ref_img):

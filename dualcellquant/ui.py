@@ -278,7 +278,9 @@ def build_ui():
                                 roi_y0 = gr.Number(value=0, label="Y0", precision=0)
                                 roi_x1 = gr.Number(value=0, label="X1", precision=0)
                                 roi_y1 = gr.Number(value=0, label="Y1", precision=0)
-                            roi_clear_btn = gr.Button("Clear ROI")
+                            with gr.Row():
+                                roi_clear_btn = gr.Button("Clear ROI")
+                                roi_load_btn = gr.Button("Load Saved ROI")
                             roi_pending_corner_state = gr.State()
                             roi_selected_labels_text = gr.Markdown("Selected cells: (none)")
 
@@ -302,7 +304,8 @@ def build_ui():
                             'roi_tgt_select_img': roi_tgt_select_img, 'roi_ref_select_img': roi_ref_select_img,
                             'roi_pending_corner_state': roi_pending_corner_state,
                             'roi_selected_labels_text': roi_selected_labels_text,
-                            'roi_clear_btn': roi_clear_btn,
+                            'roi_clear_btn': roi_clear_btn, 'roi_load_btn': roi_load_btn,
+                            'settings_key': SETTINGS_KEY,
                             'run_roi_btn': run_roi_btn,
                             'roi_tar_overlay': roi_tar_overlay, 'roi_ref_overlay': roi_ref_overlay,
                             'roi_tiff': roi_tiff, 'roi_table': roi_table, 'roi_csv': roi_csv,
