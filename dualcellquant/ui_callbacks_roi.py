@@ -21,20 +21,25 @@ def roi_labels_text(selected_labels: list) -> str:
     return "Selected cells: " + ", ".join(str(int(l)) for l in selected_labels)
 
 
-def recompute_roi_preview(tgt_img, masks, x0, y0, x1, y1):
-    """Recompute the ROI preview image and label text for the given rectangle.
+def recompute_roi_preview(tgt_img, ref_img, masks, x0, y0, x1, y1):
+    """Recompute the ROI-highlighted Target/Reference images and label text.
 
-    Returns (norm_x0, norm_y0, norm_x1, norm_y1, preview_image_or_None, labels_text).
+    The rectangle and highlighted cells are drawn directly onto both the
+    Target and the Reference image (same rectangle on both, since ROI
+    selection is shared regardless of which image was clicked).
+
+    Returns (norm_x0, norm_y0, norm_x1, norm_y1, tgt_preview, ref_preview, labels_text).
     """
-    if tgt_img is None or masks is None:
-        return 0, 0, 0, 0, None, "Selected cells: (none)"
+    if tgt_img is None or ref_img is None or masks is None:
+        return 0, 0, 0, 0, tgt_img, ref_img, "Selected cells: (none)"
     x0 = 0 if x0 is None else x0
     y0 = 0 if y0 is None else y0
     x1 = 0 if x1 is None else x1
     y1 = 0 if y1 is None else y1
     _, rect_bool, selected_labels, norm_rect = select_masks_in_rect(masks, x0, y0, x1, y1)
-    preview = build_roi_preview(tgt_img, masks, selected_labels, rect_bool)
-    return (*norm_rect, preview, roi_labels_text(selected_labels))
+    tgt_preview = build_roi_preview(tgt_img, masks, selected_labels, rect_bool)
+    ref_preview = build_roi_preview(ref_img, masks, selected_labels, rect_bool)
+    return (*norm_rect, tgt_preview, ref_preview, roi_labels_text(selected_labels))
 
 
 def build_roi_and_quantify(
@@ -83,6 +88,7 @@ def build_roi_and_quantify(
 def create_roi_callbacks(components: dict) -> None:
     """Wire up all events for the Adv. ROI Rectangle Quantify section."""
     tgt = components['tgt']
+    ref = components['ref']
     masks_state = components['masks_state']
     tgt_mask_state = components['tgt_mask_state']
     ref_mask_state = components['ref_mask_state']
@@ -91,8 +97,9 @@ def create_roi_callbacks(components: dict) -> None:
     roi_y0 = components['roi_y0']
     roi_x1 = components['roi_x1']
     roi_y1 = components['roi_y1']
+    roi_tgt_select_img = components['roi_tgt_select_img']
+    roi_ref_select_img = components['roi_ref_select_img']
     roi_pending_corner_state = components['roi_pending_corner_state']
-    roi_preview = components['roi_preview']
     roi_selected_labels_text = components['roi_selected_labels_text']
     roi_clear_btn = components['roi_clear_btn']
 
@@ -124,45 +131,62 @@ def create_roi_callbacks(components: dict) -> None:
     bak_ref = components['bak_ref']
     ratio_eps = components['ratio_eps']
 
-    def _on_tgt_click(evt: gr.SelectData, tgt_img, masks, pending_corner):
+    def _on_select_click(evt: gr.SelectData, tgt_img, ref_img, masks, pending_corner):
         x, y = evt.index
         if pending_corner is None:
             # First click: remember it, don't change the rectangle yet.
-            return ((x, y), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
+            return ((x, y), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), gr.update())
         x0, y0 = pending_corner
-        nx0, ny0, nx1, ny1, preview, text = recompute_roi_preview(tgt_img, masks, x0, y0, x, y)
-        return None, nx0, ny0, nx1, ny1, preview, text
+        nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text = recompute_roi_preview(tgt_img, ref_img, masks, x0, y0, x, y)
+        return None, nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text
 
-    tgt.select(
-        fn=_on_tgt_click,
-        inputs=[tgt, masks_state, roi_pending_corner_state],
-        outputs=[roi_pending_corner_state, roi_x0, roi_y0, roi_x1, roi_y1, roi_preview, roi_selected_labels_text],
-    )
+    # Both images share one click state machine: clicking either one contributes
+    # a corner to the same rectangle, since ROI selection is common to both.
+    for select_img in (roi_tgt_select_img, roi_ref_select_img):
+        select_img.select(
+            fn=_on_select_click,
+            inputs=[tgt, ref, masks_state, roi_pending_corner_state],
+            outputs=[
+                roi_pending_corner_state, roi_x0, roi_y0, roi_x1, roi_y1,
+                roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text,
+            ],
+        )
 
-    def _on_numbers_change(tgt_img, masks, x0, y0, x1, y1):
-        _, _, _, _, preview, text = recompute_roi_preview(tgt_img, masks, x0, y0, x1, y1)
-        return preview, text
+    def _on_numbers_change(tgt_img, ref_img, masks, x0, y0, x1, y1):
+        _, _, _, _, tgt_preview, ref_preview, text = recompute_roi_preview(tgt_img, ref_img, masks, x0, y0, x1, y1)
+        return tgt_preview, ref_preview, text
 
     # Use .input() (fires only on direct user interaction) rather than .change()
     # (which also fires when these Numbers are set programmatically, e.g. by
-    # _on_tgt_click's or _on_clear's own outputs=[...]). Otherwise a single
+    # _on_select_click's or _on_clear's own outputs=[...]). Otherwise a single
     # two-click rectangle or a "Clear ROI" click triggers 4 redundant/incorrect
-    # re-renders of roi_preview via this handler on top of the caller's own.
+    # re-renders of the preview images via this handler on top of the caller's own.
     for comp in (roi_x0, roi_y0, roi_x1, roi_y1):
         comp.input(
             fn=_on_numbers_change,
-            inputs=[tgt, masks_state, roi_x0, roi_y0, roi_x1, roi_y1],
-            outputs=[roi_preview, roi_selected_labels_text],
+            inputs=[tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1],
+            outputs=[roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text],
         )
 
-    def _on_clear():
-        return 0, 0, 0, 0, None, "Selected cells: (none)", None
+    def _on_clear(tgt_img, ref_img):
+        # Restore the plain (un-highlighted) images rather than blanking them,
+        # so the user can immediately click again to start a new rectangle.
+        return 0, 0, 0, 0, tgt_img, ref_img, "Selected cells: (none)", None
 
     roi_clear_btn.click(
         fn=_on_clear,
-        inputs=[],
-        outputs=[roi_x0, roi_y0, roi_x1, roi_y1, roi_preview, roi_selected_labels_text, roi_pending_corner_state],
+        inputs=[tgt, ref],
+        outputs=[
+            roi_x0, roi_y0, roi_x1, roi_y1,
+            roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text, roi_pending_corner_state,
+        ],
     )
+
+    # Keep the click-surface images in sync with the actual Target/Reference
+    # inputs (new upload, or the "Try sample images" Examples) so they never
+    # show a stale image or a leftover overlay from a previous image.
+    tgt.change(fn=lambda img: img, inputs=[tgt], outputs=[roi_tgt_select_img])
+    ref.change(fn=lambda img: img, inputs=[ref], outputs=[roi_ref_select_img])
 
     def _on_build(tgt_img, ref_img, masks, x0, y0, x1, y1, rin, rout, rmino,
                   tmask, rmask, tchan, rchan, pw, ph,

@@ -23,16 +23,18 @@ tgt_mask = np.ones((H, W), dtype=bool)
 ref_mask = np.ones((H, W), dtype=bool)
 
 print("Test 2: recompute_roi_preview with a rectangle covering cell 1 only")
-nx0, ny0, nx1, ny1, preview, text = recompute_roi_preview(tgt_img, masks, 1, 1, 7, 7)
+nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text = recompute_roi_preview(tgt_img, ref_img, masks, 1, 1, 7, 7)
 assert (nx0, ny0, nx1, ny1) == (1, 1, 7, 7)
-assert isinstance(preview, Image.Image)
+assert isinstance(tgt_preview, Image.Image)
+assert isinstance(ref_preview, Image.Image)
 assert text == "Selected cells: 1"
 print("  OK")
 
 print("Test 3: recompute_roi_preview with missing image/masks returns safe defaults")
-nx0, ny0, nx1, ny1, preview, text = recompute_roi_preview(None, masks, 1, 1, 7, 7)
+nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text = recompute_roi_preview(None, ref_img, masks, 1, 1, 7, 7)
 assert (nx0, ny0, nx1, ny1) == (0, 0, 0, 0)
-assert preview is None
+assert tgt_preview is None
+assert ref_preview is ref_img
 assert text == "Selected cells: (none)"
 print("  OK")
 
@@ -77,9 +79,10 @@ assert result3[3].empty
 print("  OK")
 
 print("Test 7: recompute_roi_preview treats a None coordinate (emptied Number box) as 0")
-nx0, ny0, nx1, ny1, preview, text = recompute_roi_preview(tgt_img, masks, None, 1, 7, 7)
+nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text = recompute_roi_preview(tgt_img, ref_img, masks, None, 1, 7, 7)
 assert (nx0, ny0, nx1, ny1) == (0, 1, 7, 7)
-assert isinstance(preview, Image.Image)
+assert isinstance(tgt_preview, Image.Image)
+assert isinstance(ref_preview, Image.Image)
 assert text == "Selected cells: 1"
 print("  OK")
 
@@ -87,14 +90,15 @@ print("Test 8: recompute_roi_preview treats None in every coordinate position as
 for pos in range(4):
     args = [1, 1, 7, 7]
     args[pos] = None
-    nx0, ny0, nx1, ny1, preview, text = recompute_roi_preview(tgt_img, masks, *args)
+    nx0, ny0, nx1, ny1, tgt_preview, ref_preview, text = recompute_roi_preview(tgt_img, ref_img, masks, *args)
     # Mirror select_masks_in_rect's own normalization: None -> 0, then each
     # axis pair is independently sorted (x0,x1) and (y0,y1).
     coerced = [0 if a is None else a for a in args]
     ex0, ex1 = sorted((coerced[0], coerced[2]))
     ey0, ey1 = sorted((coerced[1], coerced[3]))
     assert (nx0, ny0, nx1, ny1) == (ex0, ey0, ex1, ey1)
-    assert isinstance(preview, Image.Image)
+    assert isinstance(tgt_preview, Image.Image)
+    assert isinstance(ref_preview, Image.Image)
 print("  OK")
 
 print("Test 9: build_roi_and_quantify does not raise with a None coordinate")

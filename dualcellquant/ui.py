@@ -265,10 +265,14 @@ def build_ui():
                         gr.Markdown("## (Adv. ROI Rectangle Quantify)")
                         with gr.Accordion("Adv. ROI Rectangle Quantify", open=False):
                             gr.Markdown(
-                                "Click twice on the Target image above to set opposite corners of the rectangle. "
+                                "Click twice on either image below (Target or Reference) to set opposite corners of the rectangle. "
+                                "The same rectangle applies to both. "
                                 "Cells overlapping the rectangle are quantified using the radial band settings from Step 4, "
                                 "intersected with the rectangle."
                             )
+                            with gr.Row():
+                                roi_tgt_select_img = gr.Image(type="pil", label="Target (click to set ROI)", width=600)
+                                roi_ref_select_img = gr.Image(type="pil", label="Reference (click to set ROI)", width=600)
                             with gr.Row():
                                 roi_x0 = gr.Number(value=0, label="X0", precision=0)
                                 roi_y0 = gr.Number(value=0, label="Y0", precision=0)
@@ -276,7 +280,6 @@ def build_ui():
                                 roi_y1 = gr.Number(value=0, label="Y1", precision=0)
                             roi_clear_btn = gr.Button("Clear ROI")
                             roi_pending_corner_state = gr.State()
-                            roi_preview = gr.Image(type="pil", label="ROI preview (rectangle + selected cells)", width=600)
                             roi_selected_labels_text = gr.Markdown("Selected cells: (none)")
 
                             run_roi_btn = gr.Button("Build ROI Radial Mask & Quantify")
@@ -296,8 +299,9 @@ def build_ui():
                             'tgt': tgt, 'ref': ref, 'masks_state': masks_state,
                             'tgt_mask_state': tgt_mask_state, 'ref_mask_state': ref_mask_state,
                             'roi_x0': roi_x0, 'roi_y0': roi_y0, 'roi_x1': roi_x1, 'roi_y1': roi_y1,
+                            'roi_tgt_select_img': roi_tgt_select_img, 'roi_ref_select_img': roi_ref_select_img,
                             'roi_pending_corner_state': roi_pending_corner_state,
-                            'roi_preview': roi_preview, 'roi_selected_labels_text': roi_selected_labels_text,
+                            'roi_selected_labels_text': roi_selected_labels_text,
                             'roi_clear_btn': roi_clear_btn,
                             'run_roi_btn': run_roi_btn,
                             'roi_tar_overlay': roi_tar_overlay, 'roi_ref_overlay': roi_ref_overlay,
