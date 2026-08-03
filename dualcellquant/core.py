@@ -211,8 +211,13 @@ def global_threshold_mask(img_gray: np.ndarray, nonsat_mask: np.ndarray, mode: s
         raise ValueError("global_threshold_mask called with invalid mode")
     mask = (img_gray >= th) & nonsat_mask
     if min_obj_size > 0:
-        mask = morphology.remove_small_objects(mask, min_size=int(min_obj_size))
-        mask = morphology.binary_opening(mask, morphology.disk(1))
+        # remove_small_objects' max_size removes area <= max_size (skimage>=0.26),
+        # whereas the old min_size removed area < min_size; subtract 1 to keep
+        # the original "strictly smaller than" threshold behavior.
+        mask = morphology.remove_small_objects(mask, max_size=int(min_obj_size) - 1)
+        # binary_opening is deprecated in favor of opening(); mode='ignore'
+        # matches binary_opening's border handling (opening() defaults to 'reflect').
+        mask = morphology.opening(mask, morphology.disk(1), mode='ignore')
     return mask, th
 
 def per_cell_threshold(cell_pixels: np.ndarray, mode: str, pct: float) -> float:
@@ -226,8 +231,13 @@ def per_cell_threshold(cell_pixels: np.ndarray, mode: str, pct: float) -> float:
 
 def cleanup_mask(mask: np.ndarray, min_obj_size: int) -> np.ndarray:
     if min_obj_size > 0:
-        mask = morphology.remove_small_objects(mask, min_size=int(min_obj_size))
-        mask = morphology.binary_opening(mask, morphology.disk(1))
+        # remove_small_objects' max_size removes area <= max_size (skimage>=0.26),
+        # whereas the old min_size removed area < min_size; subtract 1 to keep
+        # the original "strictly smaller than" threshold behavior.
+        mask = morphology.remove_small_objects(mask, max_size=int(min_obj_size) - 1)
+        # binary_opening is deprecated in favor of opening(); mode='ignore'
+        # matches binary_opening's border handling (opening() defaults to 'reflect').
+        mask = morphology.opening(mask, morphology.disk(1), mode='ignore')
     return mask
 
 def run_segmentation(
