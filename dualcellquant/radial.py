@@ -108,6 +108,41 @@ def radial_mask(
     rad_lbl_tiff = save_label_tiff(radial_labels, "radial_labels")
     return overlay, radial_total, radial_labels, rad_bool_tiff, rad_lbl_tiff
 
+def select_masks_in_rect(
+    masks: np.ndarray,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+):
+    """Filter a label mask to only cells overlapping a rectangle.
+
+    Normalizes and clamps (x0,y0)-(x1,y1) to the mask bounds, builds a
+    boolean rectangle mask, and finds every label in `masks` that has at
+    least one pixel inside it.
+
+    Returns (filtered_masks, rect_bool, selected_labels, normalized_rect):
+      - filtered_masks: copy of masks with all non-selected labels zeroed
+      - rect_bool: 2D boolean array, True inside the rectangle
+      - selected_labels: sorted list of int labels that overlap the rectangle
+      - normalized_rect: (x0, y0, x1, y1) as int, sorted and clamped
+    """
+    if masks is None:
+        raise ValueError("Segmentation masks not provided. Run segmentation first.")
+    H, W = masks.shape
+    xi0, xi1 = sorted((int(round(float(x0))), int(round(float(x1)))))
+    yi0, yi1 = sorted((int(round(float(y0))), int(round(float(y1)))))
+    xi0 = max(0, min(xi0, W))
+    xi1 = max(0, min(xi1, W))
+    yi0 = max(0, min(yi0, H))
+    yi1 = max(0, min(yi1, H))
+    rect_bool = np.zeros((H, W), dtype=bool)
+    rect_bool[yi0:yi1, xi0:xi1] = True
+    labels_in_rect = np.unique(masks[rect_bool]) if rect_bool.any() else np.array([], dtype=masks.dtype)
+    selected_labels = sorted(int(l) for l in labels_in_rect if l > 0)
+    filtered_masks = np.where(np.isin(masks, selected_labels), masks, 0).astype(masks.dtype)
+    return filtered_masks, rect_bool, selected_labels, (xi0, yi0, xi1, yi1)
+
 def _radial_profile_axis_config(axis_mode: str):
     mode = str(axis_mode).lower()
     if mode == "pct":

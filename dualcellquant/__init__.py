@@ -38,6 +38,7 @@ from .radial import (
     radial_profile_single,
     radial_profile_all_cells,
     compute_radial_peak_difference,
+    select_masks_in_rect,
 )
 
 # Visualization functions
@@ -51,6 +52,7 @@ from .visualization import (
     plot_radial_profile_with_peaks,
     save_radial_profile_grid_png,
     build_radial_profile_grid_image,
+    build_roi_preview,
 )
 
 # Tracking functions
@@ -87,6 +89,7 @@ __all__ = [
     "radial_profile_single",
     "radial_profile_all_cells",
     "compute_radial_peak_difference",
+    "select_masks_in_rect",
     # Visualization
     "colorize_overlay",
     "vivid_label_image",
@@ -97,6 +100,7 @@ __all__ = [
     "plot_radial_profile_with_peaks",
     "save_radial_profile_grid_png",
     "build_radial_profile_grid_image",
+    "build_roi_preview",
     # Tracking
     "relabel_to_previous",
     "track_sequence",
