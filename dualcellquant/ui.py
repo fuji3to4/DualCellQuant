@@ -16,6 +16,7 @@ import numpy as np
 from dualcellquant import *
 from dualcellquant.ui_callbacks_stepbystep import create_stepbystep_callbacks
 from dualcellquant.ui_callbacks_radialprofile import create_radialprofile_callbacks
+from dualcellquant.ui_callbacks_roi import create_roi_callbacks
 import dualcellquant as dcq
 
 # localStorage key for settings persistence
@@ -261,7 +262,57 @@ def build_ui():
                             radial_ref_on_and_img = gr.Image(type="pil", label="Reference on Radial AND mask", width=600)
                             radial_ratio_img = gr.Image(type="pil", label="Ratio (Target/Reference) on Radial AND mask", width=600)
                           
-                        gr.Markdown("## (Adv. Radial Intensity Profile)")  
+                        gr.Markdown("## (Adv. ROI Rectangle Quantify)")
+                        with gr.Accordion("Adv. ROI Rectangle Quantify", open=False):
+                            gr.Markdown(
+                                "Click twice on the Target image above to set opposite corners of the rectangle. "
+                                "Cells overlapping the rectangle are quantified using the radial band settings from Step 4, "
+                                "intersected with the rectangle."
+                            )
+                            with gr.Row():
+                                roi_x0 = gr.Number(value=0, label="X0", precision=0)
+                                roi_y0 = gr.Number(value=0, label="Y0", precision=0)
+                                roi_x1 = gr.Number(value=0, label="X1", precision=0)
+                                roi_y1 = gr.Number(value=0, label="Y1", precision=0)
+                            roi_clear_btn = gr.Button("Clear ROI")
+                            roi_pending_corner_state = gr.State()
+                            roi_preview = gr.Image(type="pil", label="ROI preview (rectangle + selected cells)", width=600)
+                            roi_selected_labels_text = gr.Markdown("Selected cells: (none)")
+
+                            run_roi_btn = gr.Button("Build ROI Radial Mask & Quantify")
+                            with gr.Row():
+                                roi_tar_overlay = gr.Image(type="pil", label="Target overlay (ROI ∩ Radial AND mask)", width=600)
+                                roi_ref_overlay = gr.Image(type="pil", label="Reference overlay (ROI ∩ Radial AND mask)", width=600)
+                            roi_tiff = gr.File(label="Download ROI mask (TIFF)")
+                            roi_table = gr.Dataframe(label="ROI per-cell intensities & ratios", interactive=False, pinned_columns=1)
+                            roi_csv = gr.File(label="Download ROI CSV")
+                            with gr.Row():
+                                roi_tgt_on_and_img = gr.Image(type="pil", label="Target on ROI mask", width=600)
+                                roi_ref_on_and_img = gr.Image(type="pil", label="Reference on ROI mask", width=600)
+                                roi_ratio_img = gr.Image(type="pil", label="Ratio on ROI mask", width=600)
+                            roi_quant_df_state = gr.State()
+
+                        roi_components = {
+                            'tgt': tgt, 'ref': ref, 'masks_state': masks_state,
+                            'tgt_mask_state': tgt_mask_state, 'ref_mask_state': ref_mask_state,
+                            'roi_x0': roi_x0, 'roi_y0': roi_y0, 'roi_x1': roi_x1, 'roi_y1': roi_y1,
+                            'roi_pending_corner_state': roi_pending_corner_state,
+                            'roi_preview': roi_preview, 'roi_selected_labels_text': roi_selected_labels_text,
+                            'roi_clear_btn': roi_clear_btn,
+                            'run_roi_btn': run_roi_btn,
+                            'roi_tar_overlay': roi_tar_overlay, 'roi_ref_overlay': roi_ref_overlay,
+                            'roi_tiff': roi_tiff, 'roi_table': roi_table, 'roi_csv': roi_csv,
+                            'roi_tgt_on_and_img': roi_tgt_on_and_img, 'roi_ref_on_and_img': roi_ref_on_and_img,
+                            'roi_ratio_img': roi_ratio_img, 'roi_quant_df_state': roi_quant_df_state,
+                            'rad_in': rad_in, 'rad_out': rad_out, 'rad_min_obj': rad_min_obj,
+                            'tgt_chan': tgt_chan, 'ref_chan': ref_chan, 'px_w': px_w, 'px_h': px_h,
+                            'pp_bg_enable': pp_bg_enable, 'pp_bg_mode': pp_bg_mode, 'pp_bg_radius': pp_bg_radius,
+                            'pp_dark_pct': pp_dark_pct, 'pp_norm_enable': pp_norm_enable, 'pp_norm_method': pp_norm_method,
+                            'bak_tar': bak_tar, 'bak_ref': bak_ref, 'ratio_eps': ratio_eps,
+                        }
+                        create_roi_callbacks(roi_components)
+
+                        gr.Markdown("## (Adv. Radial Intensity Profile)")
                         with gr.Accordion("Adv. Radial Intensity Profile", open=False):
 
                             # Radial profile (banded) section
