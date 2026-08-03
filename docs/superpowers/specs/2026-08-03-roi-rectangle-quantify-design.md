@@ -24,7 +24,7 @@ Add a new advanced feature to the Step-by-Step tab, placed immediately after "4.
 
 New elements added to the Step-by-Step tab, directly after the Step 4 output block:
 
-```
+```python
 gr.Markdown("## (Adv. ROI Rectangle Quantify)")
 with gr.Accordion("Adv. ROI Rectangle Quantify", open=False):
     gr.Markdown("Click twice on the Target image above to set opposite corners of the rectangle.")
