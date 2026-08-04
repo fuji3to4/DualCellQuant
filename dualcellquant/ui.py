@@ -278,8 +278,11 @@ def build_ui():
                                 roi_y0 = gr.Number(value=0, label="Y0", precision=0)
                                 roi_x1 = gr.Number(value=0, label="X1", precision=0)
                                 roi_y1 = gr.Number(value=0, label="Y1", precision=0)
-                            roi_clear_btn = gr.Button("Clear ROI")
+                            with gr.Row():
+                                roi_clear_btn = gr.Button("Clear ROI")
+                                roi_load_btn = gr.Button("Load Saved ROI")
                             roi_pending_corner_state = gr.State()
+                            roi_save_flag = gr.Number(value=0, visible=False, precision=0)
                             roi_selected_labels_text = gr.Markdown("Selected cells: (none)")
 
                             run_roi_btn = gr.Button("Build ROI Radial Mask & Quantify")
@@ -301,8 +304,10 @@ def build_ui():
                             'roi_x0': roi_x0, 'roi_y0': roi_y0, 'roi_x1': roi_x1, 'roi_y1': roi_y1,
                             'roi_tgt_select_img': roi_tgt_select_img, 'roi_ref_select_img': roi_ref_select_img,
                             'roi_pending_corner_state': roi_pending_corner_state,
+                            'roi_save_flag': roi_save_flag,
                             'roi_selected_labels_text': roi_selected_labels_text,
-                            'roi_clear_btn': roi_clear_btn,
+                            'roi_clear_btn': roi_clear_btn, 'roi_load_btn': roi_load_btn,
+                            'settings_key': SETTINGS_KEY,
                             'run_roi_btn': run_roi_btn,
                             'roi_tar_overlay': roi_tar_overlay, 'roi_ref_overlay': roi_ref_overlay,
                             'roi_tiff': roi_tiff, 'roi_table': roi_table, 'roi_csv': roi_csv,
@@ -437,7 +442,6 @@ def build_ui():
                         peak_min_pct, peak_max_pct, peak_algo, sg_window, sg_poly, peak_slope_eps_rel,
                         ratio_eps,
                         label_scale,
-                        roi_x0, roi_y0, roi_x1, roi_y1,
                     ],
                     js=f"""
                     () => {{
@@ -454,7 +458,6 @@ def build_ui():
                                 peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2, peak_slope_eps_rel: 0.001,
                                 ratio_eps: 1e-6,
                                 label_scale: {float(LABEL_SCALE)},
-                                roi_x0: 0, roi_y0: 0, roi_x1: 0, roi_y1: 0,
                             }};
                             let s = raw ? {{...d, ...JSON.parse(raw)}} : d;
                             const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
@@ -509,7 +512,6 @@ def build_ui():
                                 s.peak_slope_eps_rel,
                                 s.ratio_eps,
                                 s.label_scale,
-                                s.roi_x0, s.roi_y0, s.roi_x1, s.roi_y1,
                             ];
                         }} catch (e) {{
                             console.warn('Failed to load saved settings:', e);
@@ -524,7 +526,6 @@ def build_ui():
                                 60.0, 120.0, 'global_max', 5, 2, 0.001,
                                 1e-6,
                                 {float(LABEL_SCALE)},
-                                0, 0, 0, 0,
                             ];
                         }}
                     }}
@@ -559,7 +560,6 @@ def build_ui():
                     (ref_chan, 'ref_chan'), (ref_mask_mode, 'ref_mask_mode'), (ref_sat_limit, 'ref_sat_limit'), (ref_pct, 'ref_pct'), (ref_min_obj, 'ref_min_obj'),
                     (px_w, 'px_w'), (px_h, 'px_h'), (label_scale, 'label_scale'),
                     (prof_start, 'prof_start'), (prof_end, 'prof_end'), (prof_window_size, 'prof_window_size'), (prof_window_step, 'prof_window_step'), (prof_smoothing, 'prof_smoothing'), (prof_show_err, 'prof_show_err'), (profile_show_ratio, 'profile_show_ratio'), (peak_min_pct, 'peak_min_pct'), (peak_max_pct, 'peak_max_pct'), (peak_algo, 'peak_algo'), (sg_window, 'sg_window'), (sg_poly, 'sg_poly'), (peak_slope_eps_rel, 'peak_slope_eps_rel'), (ratio_eps, 'ratio_eps'),
-                    (roi_x0, 'roi_x0'), (roi_y0, 'roi_y0'), (roi_x1, 'roi_x1'), (roi_y1, 'roi_y1'),
                 ]:
                     _persist_change(comp, key)
 
