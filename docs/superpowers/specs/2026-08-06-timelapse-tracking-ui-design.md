@@ -2,7 +2,7 @@
 
 ## Goal
 
-Add a new standalone page that lets a user upload multiple timelapse frames (single channel), run Cellpose-SAM segmentation on each frame, then use IoU-threshold + Hungarian ID matching to keep cell IDs consistent across frames. The matching algorithm already exists (`dualcellquant/tracking.py`: `relabel_to_previous`, `track_sequence`) but is currently unwired and untested — this feature is primarily a UI/workflow layer on top of it, plus a small amount of new backend glue.
+Add a new standalone page that lets a user upload multiple timelapse frames (single channel), run Cellpose-SAM segmentation on each frame, then use IoU-threshold + Hungarian ID matching to keep cell IDs consistent across frames. The matching algorithm already exists in `dualcellquant/tracking.py`. `relabel_to_previous` (single pair) is already wired manually into the Step-by-Step tab's "Maintain IDs across frames" accordion (`dualcellquant/ui_callbacks_stepbystep.py:161-208`) — upload one previous-frame label TIFF, set the "IoU threshold for ID match" slider, click a button to relabel the current frame. That only handles one frame transition at a time and requires manually re-segmenting and re-uploading TIFFs for every subsequent frame. `track_sequence` (the multi-frame batch version, which repeatedly calls `relabel_to_previous` across an entire ordered list of frames) is unwired and untested anywhere. This feature automates the multi-frame case end-to-end: upload all frames once, segment all, then track all with one adjustable threshold.
 
 ## Scope
 
