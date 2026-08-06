@@ -3,12 +3,18 @@ Callback functions for the Timelapse Tracking page.
 """
 
 import os
+import tempfile
 
 import gradio as gr
+import pandas as pd
 from PIL import Image
 
-from dualcellquant.tracking_ui_utils import natural_sort_key
+from dualcellquant.tracking_ui_utils import natural_sort_key, build_mapping_csv, save_label_stack_tiff
 from dualcellquant.core import run_segmentation
+from dualcellquant.tracking import track_sequence
+from dualcellquant.visualization import label_image_by_id, annotate_ids
+
+_EMPTY_MAPPING = pd.DataFrame(columns=["curr_id", "assigned_prev_id", "IoU"])
 
 
 def frames_from_upload(file_paths):
@@ -78,6 +84,45 @@ def segment_all_frames(ordered_frames, seg_channel, diameter, flow_threshold, ce
     return masks_list
 
 
+def track_all_frames(raw_labels, iou_threshold):
+    """Thin wrapper around tracking.track_sequence with RuntimeError translation
+    of shape-mismatch errors."""
+    if not raw_labels:
+        return [], []
+    try:
+        return track_sequence(raw_labels, iou_threshold=float(iou_threshold))
+    except ValueError as e:
+        raise RuntimeError(f"Tracking failed: {e}") from e
+
+
+def render_frame(frame_idx, tracked_labels, mapping_dfs):
+    """Return (ID-colored overlay with annotated IDs, mapping table) for frame_idx."""
+    if not tracked_labels or frame_idx is None or int(frame_idx) >= len(tracked_labels):
+        return None, _EMPTY_MAPPING.copy()
+    idx = int(frame_idx)
+    masks = tracked_labels[idx]
+    overlay = label_image_by_id(masks)
+    overlay = annotate_ids(overlay, masks)
+    table = mapping_dfs[idx] if idx < len(mapping_dfs) else _EMPTY_MAPPING.copy()
+    return overlay, table
+
+
+def export_tracked_tiff(tracked_labels):
+    if not tracked_labels:
+        return None
+    return save_label_stack_tiff(tracked_labels)
+
+
+def export_mapping_csv(mapping_dfs):
+    if not mapping_dfs:
+        return None
+    df = build_mapping_csv(mapping_dfs)
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix="_tracking_mapping.csv")
+    tmp.close()
+    df.to_csv(tmp.name, index=False)
+    return tmp.name
+
+
 def create_timelapse_callbacks(components: dict) -> None:
     """Wire up all callbacks for the Timelapse Tracking page.
 
@@ -137,4 +182,47 @@ def create_timelapse_callbacks(components: dict) -> None:
         fn=_on_segment_all,
         inputs=[frame_order_state, seg_chan, diameter, flow_th, cellprob_th, use_gpu, seg_drop_edge],
         outputs=[raw_labels_state, frame_slider],
+    )
+
+    iou_threshold = components['iou_threshold']
+    track_btn = components['track_btn']
+    tracked_labels_state = components['tracked_labels_state']
+    mapping_dfs_state = components['mapping_dfs_state']
+    frame_overlay = components['frame_overlay']
+    frame_mapping_table = components['frame_mapping_table']
+    tracked_tiff = components['tracked_tiff']
+    mapping_csv = components['mapping_csv']
+
+    def _on_track(raw_labels, iou_th):
+        if not raw_labels:
+            raise gr.Error("Run Segment All first.")
+        try:
+            tracked, mappings = track_all_frames(raw_labels, iou_th)
+        except RuntimeError as e:
+            raise gr.Error(str(e))
+        overlay, table = render_frame(0, tracked, mappings)
+        tiff_path = export_tracked_tiff(tracked)
+        csv_path = export_mapping_csv(mappings)
+        return tracked, mappings, overlay, table, tiff_path, csv_path
+
+    track_outputs = [tracked_labels_state, mapping_dfs_state, frame_overlay, frame_mapping_table, tracked_tiff, mapping_csv]
+
+    track_btn.click(
+        fn=_on_track,
+        inputs=[raw_labels_state, iou_threshold],
+        outputs=track_outputs,
+    )
+    iou_threshold.release(
+        fn=_on_track,
+        inputs=[raw_labels_state, iou_threshold],
+        outputs=track_outputs,
+    )
+
+    def _on_frame_change(frame_idx, tracked_labels, mapping_dfs):
+        return render_frame(frame_idx, tracked_labels, mapping_dfs)
+
+    frame_slider.change(
+        fn=_on_frame_change,
+        inputs=[frame_slider, tracked_labels_state, mapping_dfs_state],
+        outputs=[frame_overlay, frame_mapping_table],
     )

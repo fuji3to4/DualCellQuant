@@ -83,3 +83,58 @@ finally:
 print("  OK")
 
 print("\nAll Segment All callback tests passed")
+
+print("Test 7: track_all_frames wraps track_sequence and preserves matching IDs")
+import numpy as np
+import pandas as pd
+
+prev_t = np.zeros((10, 10), dtype=np.int32)
+prev_t[1:4, 1:4] = 1
+curr_t = np.zeros((10, 10), dtype=np.int32)
+curr_t[1:4, 1:4] = 5  # same location, different raw id
+tracked, mappings = cb.track_all_frames([prev_t, curr_t], 0.2)
+assert len(tracked) == 2 and len(mappings) == 2
+assert int(tracked[1][2, 2]) == 1, "curr's cell should be relabeled to prev's id 1"
+print("  OK")
+
+print("Test 8: track_all_frames raises RuntimeError on frame shape mismatch")
+mismatched = np.zeros((5, 5), dtype=np.int32)
+try:
+    cb.track_all_frames([prev_t, mismatched], 0.2)
+    raise AssertionError("expected RuntimeError")
+except RuntimeError:
+    pass
+print("  OK")
+
+print("Test 9: render_frame returns an ID-colored overlay and that frame's mapping table")
+overlay, table = cb.render_frame(1, tracked, mappings)
+assert overlay is not None
+assert list(table.columns) == ["curr_id", "assigned_prev_id", "IoU"]
+print("  OK")
+
+print("Test 10: render_frame with empty tracked_labels returns safe defaults")
+overlay2, table2 = cb.render_frame(0, [], [])
+assert overlay2 is None
+assert table2.empty
+print("  OK")
+
+print("Test 11: export_tracked_tiff writes a multi-page TIFF matching frame count")
+from PIL import Image as PILImage
+tiff_path = cb.export_tracked_tiff(tracked)
+img3 = PILImage.open(tiff_path)
+assert getattr(img3, "n_frames", 1) == 2
+img3.close()
+print("  OK")
+
+print("Test 12: export_mapping_csv writes a CSV with a frame column")
+csv_path = cb.export_mapping_csv(mappings)
+df_out = pd.read_csv(csv_path)
+assert "frame" in df_out.columns
+print("  OK")
+
+print("Test 13: export_tracked_tiff/export_mapping_csv on empty input return None")
+assert cb.export_tracked_tiff([]) is None
+assert cb.export_mapping_csv([]) is None
+print("  OK")
+
+print("\nAll Track/Review/Export callback tests passed")
