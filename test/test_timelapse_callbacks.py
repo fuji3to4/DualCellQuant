@@ -33,3 +33,53 @@ except ValueError:
 print("  OK")
 
 print("\nAll Upload & Order callback tests passed")
+
+print("Test 5: segment_all_frames calls run_segmentation per ordered frame and collects masks")
+import os
+import tempfile
+import numpy as np
+from PIL import Image
+import dualcellquant.ui_callbacks_timelapse as cb
+
+def _fake_run_segmentation(tgt_img, ref_img, seg_source, seg_channel, diameter, flow_th, cellprob_th, use_gpu, drop_edge_cells=True, inside_fraction_min=0.9, edge_margin_pct=0.0):
+    assert seg_source == "target"
+    assert tgt_img is ref_img  # same PIL image passed for both, single-channel mode
+    masks = np.zeros((4, 4), dtype=np.int32)
+    masks[0, 0] = 1
+    return None, None, None, masks
+
+seg_paths = []
+for i in range(2):
+    p = os.path.join(tempfile.gettempdir(), f"dcq_seg_test_{i}.png")
+    Image.fromarray((np.random.rand(4, 4, 3) * 255).astype(np.uint8)).save(p)
+    seg_paths.append(p)
+ordered = [(os.path.basename(p), p) for p in seg_paths]
+
+orig_run_segmentation = cb.run_segmentation
+cb.run_segmentation = _fake_run_segmentation
+try:
+    result = cb.segment_all_frames(ordered, "gray", 0, 0.4, 0.0, True, True)
+    assert len(result) == 2
+    assert all(isinstance(m, np.ndarray) for m in result)
+finally:
+    cb.run_segmentation = orig_run_segmentation
+print("  OK")
+
+print("Test 6: segment_all_frames raises RuntimeError naming the failing filename")
+def _failing_run_segmentation(*args, **kwargs):
+    raise ValueError("boom")
+
+cb.run_segmentation = _failing_run_segmentation
+try:
+    try:
+        cb.segment_all_frames(ordered, "gray", 0, 0.4, 0.0, True, True)
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError as e:
+        assert ordered[0][0] in str(e), f"expected failing filename in error, got: {e}"
+finally:
+    cb.run_segmentation = orig_run_segmentation
+    for p in seg_paths:
+        os.remove(p)
+print("  OK")
+
+print("\nAll Segment All callback tests passed")

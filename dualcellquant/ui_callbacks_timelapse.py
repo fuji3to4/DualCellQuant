@@ -5,8 +5,10 @@ Callback functions for the Timelapse Tracking page.
 import os
 
 import gradio as gr
+from PIL import Image
 
 from dualcellquant.tracking_ui_utils import natural_sort_key
+from dualcellquant.core import run_segmentation
 
 
 def frames_from_upload(file_paths):
@@ -49,6 +51,33 @@ def apply_manual_order(order_column, current_order):
     return new_order, rows
 
 
+def segment_all_frames(ordered_frames, seg_channel, diameter, flow_threshold, cellprob_threshold, use_gpu, drop_edge_cells, progress=None):
+    """Run core.run_segmentation on each ordered frame's image.
+
+    Single-channel mode: the same PIL image is passed as both target_img and
+    reference_img, with seg_source fixed to "target". Returns a list of raw
+    label masks, one per frame, in ordered_frames order. Raises RuntimeError
+    naming the failing frame's filename if any frame's segmentation raises.
+    """
+    masks_list = []
+    n = len(ordered_frames)
+    for i, (filename, path) in enumerate(ordered_frames):
+        if progress is not None:
+            progress((i / n) if n else 0.0, desc=f"Segmenting frame {i + 1}/{n}: {filename}")
+        try:
+            img = Image.open(path).convert("RGB")
+            _, _, _, masks = run_segmentation(
+                img, img, "target", seg_channel, diameter, flow_threshold, cellprob_threshold,
+                use_gpu, drop_edge_cells=bool(drop_edge_cells), inside_fraction_min=0.98, edge_margin_pct=1.0,
+            )
+        except Exception as e:
+            raise RuntimeError(f"Segmentation failed on frame {i} ({filename}): {e}") from e
+        masks_list.append(masks)
+    if progress is not None:
+        progress(1.0, desc="Segmentation complete")
+    return masks_list
+
+
 def create_timelapse_callbacks(components: dict) -> None:
     """Wire up all callbacks for the Timelapse Tracking page.
 
@@ -79,4 +108,33 @@ def create_timelapse_callbacks(components: dict) -> None:
         fn=_on_apply_order,
         inputs=[frame_order_table, frame_order_state],
         outputs=[frame_order_state, frame_order_table],
+    )
+
+    seg_chan = components['seg_chan']
+    diameter = components['diameter']
+    flow_th = components['flow_th']
+    cellprob_th = components['cellprob_th']
+    use_gpu = components['use_gpu']
+    seg_drop_edge = components['seg_drop_edge']
+    segment_all_btn = components['segment_all_btn']
+    raw_labels_state = components['raw_labels_state']
+    frame_slider = components['frame_slider']
+
+    def _on_segment_all(ordered_frames, seg_channel, diam, flow_t, cellprob_t, gpu, drop_edge, progress=gr.Progress()):
+        if not ordered_frames or len(ordered_frames) < 2:
+            raise gr.Error("Upload and order at least 2 frames before segmenting.")
+        try:
+            masks_list = segment_all_frames(
+                ordered_frames, seg_channel, diam, flow_t, cellprob_t, gpu, drop_edge,
+                progress=progress,
+            )
+        except RuntimeError as e:
+            raise gr.Error(str(e))
+        n = len(masks_list)
+        return masks_list, gr.update(minimum=0, maximum=n - 1, value=0)
+
+    segment_all_btn.click(
+        fn=_on_segment_all,
+        inputs=[frame_order_state, seg_chan, diameter, flow_th, cellprob_th, use_gpu, seg_drop_edge],
+        outputs=[raw_labels_state, frame_slider],
     )
