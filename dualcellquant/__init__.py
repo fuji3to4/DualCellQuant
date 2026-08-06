@@ -45,6 +45,7 @@ from .radial import (
 from .visualization import (
     colorize_overlay,
     vivid_label_image,
+    label_image_by_id,
     annotate_ids,
     arr01_to_pil_for_preview,
     save_bool_mask_tiff,
@@ -53,6 +54,13 @@ from .visualization import (
     save_radial_profile_grid_png,
     build_radial_profile_grid_image,
     build_roi_preview,
+)
+
+# Timelapse UI utility functions
+from .tracking_ui_utils import (
+    natural_sort_key,
+    build_mapping_csv,
+    save_label_stack_tiff,
 )
 
 # Tracking functions
@@ -93,6 +101,7 @@ __all__ = [
     # Visualization
     "colorize_overlay",
     "vivid_label_image",
+    "label_image_by_id",
     "annotate_ids",
     "arr01_to_pil_for_preview",
     "save_bool_mask_tiff",
@@ -101,6 +110,10 @@ __all__ = [
     "save_radial_profile_grid_png",
     "build_radial_profile_grid_image",
     "build_roi_preview",
+    # Timelapse UI utils
+    "natural_sort_key",
+    "build_mapping_csv",
+    "save_label_stack_tiff",
     # Tracking
     "relabel_to_previous",
     "track_sequence",
