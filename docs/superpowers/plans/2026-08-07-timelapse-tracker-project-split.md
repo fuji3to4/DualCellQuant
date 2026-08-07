@@ -144,6 +144,10 @@ dependencies = [
 
 [tool.uv]
 package = false
+override-dependencies = [
+    "torch>=2.8,<3.0",
+    "torchvision>=0.23,<1.0",
+]
 index = [
     { name = "torch_cpu", url = "https://download.pytorch.org/whl/cpu", explicit = true },
 ]
@@ -152,6 +156,8 @@ index = [
 torch = { index = "torch_cpu" }
 torchvision = { index = "torch_cpu" }
 ```
+
+`override-dependencies` is required here, not optional: `torch`/`torchvision` are *transitive* deps (pulled in via `dualcellquant`, not listed directly in this project's `dependencies`), and uv's `[tool.uv.sources]`/`[tool.uv.index]` overrides only apply to the root project's own *direct* dependencies (a documented uv limitation — astral-sh/uv#11388, #13774). Without `override-dependencies`, `dualcellquant`'s own `torch_cu130` pin silently wins and the CPU-index swap has no effect. Discovered and fixed during Task 2's execution.
 
 - [ ] **Step 2: Write .gitignore**
 
