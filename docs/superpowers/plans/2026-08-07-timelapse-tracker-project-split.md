@@ -19,6 +19,7 @@
 - Project/package name `timelapse-tracker` / `timelapse_tracker` is a placeholder — safe to rename before first GitHub push, but do not block on renaming now. (spec)
 - Tests are plain executable scripts run via `uv run python test/<file>.py` — no pytest. (dualCellQuant project convention, carried over)
 - Creating the GitHub repo and pushing requires explicit user confirmation at execution time — never run automatically. (git safety protocol)
+- torch/torchvision resolve to **CPU wheels** (`https://download.pytorch.org/whl/cpu`), not dualCellQuant's CUDA index — this dev machine has no CUDA-capable GPU (confirmed: dualCellQuant's own installed `torch==2.13.0+cu130` reports `torch.cuda.is_available() == False`). Discovered mid-execution (user correction during Task 2), not part of the original spec. `[tool.uv.sources]`/`[tool.uv.index]` are per-project in uv and do not propagate from a git dependency to its consumer, so overriding this only in the new project's own `pyproject.toml` is sufficient — dualCellQuant's own config is untouched.
 
 ---
 
@@ -127,7 +128,7 @@ No commit needed for this task — `git filter-repo` already rewrote and left th
 
 - [ ] **Step 1: Write pyproject.toml**
 
-The `[tool.uv]` index/sources block mirrors dualCellQuant's own `pyproject.toml` exactly — without it, `uv sync` would resolve `torch` from plain PyPI (CPU-only / wrong build) instead of the CUDA wheel index dualCellQuant's `torch>=2.8,<3.0` dependency expects.
+This dev machine has no CUDA-capable GPU (dualCellQuant's own installed `torch==2.13.0+cu130` reports `torch.cuda.is_available() == False`), so unlike dualCellQuant's own `pyproject.toml`, this points `torch`/`torchvision` at PyTorch's CPU wheel index instead of the `cu130` CUDA index — smaller download, and there's no GPU on this machine to benefit from CUDA wheels anyway. `[tool.uv.sources]`/`[tool.uv.index]` are per-project in uv and do not propagate from a git dependency to its consumer, so this override only needs to live here, not in dualCellQuant.
 
 ```toml
 [project]
@@ -144,12 +145,12 @@ dependencies = [
 [tool.uv]
 package = false
 index = [
-    { name = "torch_cu130", url = "https://download.pytorch.org/whl/cu130", explicit = true },
+    { name = "torch_cpu", url = "https://download.pytorch.org/whl/cpu", explicit = true },
 ]
 
 [tool.uv.sources]
-torch = { index = "torch_cu130" }
-torchvision = { index = "torch_cu130" }
+torch = { index = "torch_cpu" }
+torchvision = { index = "torch_cpu" }
 ```
 
 - [ ] **Step 2: Write .gitignore**
