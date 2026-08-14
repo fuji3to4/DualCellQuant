@@ -130,31 +130,6 @@ def vivid_label_image(masks: np.ndarray) -> Image.Image:
     img = (np.clip(lbl_rgb, 0, 1) * 255).astype(np.uint8)
     return Image.fromarray(img)
 
-_ID_STABLE_PALETTE = [
-    (228, 26, 28), (55, 126, 184), (77, 175, 74), (152, 78, 163),
-    (255, 127, 0), (255, 255, 51), (166, 86, 40), (247, 129, 191),
-    (153, 153, 153), (23, 190, 207),
-]
-
-
-def label_image_by_id(masks: np.ndarray, palette: Optional[list] = None) -> Image.Image:
-    """Color each labeled region by its absolute label ID (id % len(palette)).
-
-    Unlike vivid_label_image (which uses skimage.color.label2rgb and assigns
-    colors by rank among labels present in a single call), this makes the
-    same ID render as the same color across separate calls even when the set
-    of present IDs differs between calls — required for the Timelapse
-    Tracking page, where the same call is applied to each frame's tracked
-    labels independently.
-    """
-    pal = palette if palette is not None else _ID_STABLE_PALETTE
-    out = np.zeros((*masks.shape, 3), dtype=np.uint8)
-    for lab in np.unique(masks):
-        if lab == 0:
-            continue
-        out[masks == lab] = pal[int(lab) % len(pal)]
-    return Image.fromarray(out)
-
 def annotate_ids(img: Image.Image, masks: np.ndarray) -> Image.Image:
     try:
         ls = float(getattr(dcq, "LABEL_SCALE", _LABEL_SCALE_FALLBACK))
