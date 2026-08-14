@@ -54,6 +54,16 @@ uv run uvicorn serve:app
 
 [http://127.0.0.1:8000/dualcellquant](http://127.0.0.1:8000/dualcellquant)
 
+### Timelapse Tracking (new)
+
+A separate standalone page for tracking cell IDs across a timelapse sequence: upload multiple single-channel frames, segment all of them with Cellpose-SAM, then match cell IDs across frames using IoU-threshold + Hungarian assignment.
+
+```pwsh
+uv run python timelapseApp.py
+```
+
+Workflow: upload frames → confirm/edit frame order → Segment All → set IoU threshold and Track → review per-frame in the frame slider → download the tracked label stack (TIFF) and ID mapping (CSV).
+
 ### Troubleshooting: CUDA issues
 
 If CUDA is not detected or PyTorch is not using GPU:
