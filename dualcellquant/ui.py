@@ -344,6 +344,7 @@ def build_ui():
                         roi_components = {
                             'tgt': tgt, 'ref': ref, 'masks_state': masks_state,
                             'tgt_mask_state': tgt_mask_state, 'ref_mask_state': ref_mask_state,
+                            'tgt_sat_state': tgt_sat_state, 'ref_sat_state': ref_sat_state,
                             'roi_x0': roi_x0, 'roi_y0': roi_y0, 'roi_x1': roi_x1, 'roi_y1': roi_y1,
                             'roi_tgt_select_img': roi_tgt_select_img, 'roi_ref_select_img': roi_ref_select_img,
                             'roi_pending_corner_state': roi_pending_corner_state,

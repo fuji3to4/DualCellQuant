@@ -212,6 +212,15 @@ def mask_mean_stats(img: Image.Image, chan, mask: np.ndarray, *, exclude: np.nda
     """
     return array_mask_mean_stats(pil_to_numpy_native(img), chan, mask, exclude=exclude)
 
+def saturation_union(t_sat: np.ndarray | None, r_sat: np.ndarray | None) -> np.ndarray | None:
+    """Pixels saturated in either channel (step-2 masks); None if neither is set or shapes differ."""
+    parts = [np.asarray(x, dtype=bool) for x in (t_sat, r_sat) if x is not None]
+    if not parts:
+        return None
+    if len(parts) == 2 and parts[0].shape != parts[1].shape:
+        return None
+    return np.logical_or.reduce(parts)
+
 def _valid_exclude(exclude: np.ndarray | None, shape) -> np.ndarray | None:
     """`exclude` as a bool mask if it matches `shape`, else None (ignored)."""
     if exclude is None:
@@ -482,14 +491,19 @@ def build_selection_mask(
     ref_mask: np.ndarray,
     roi_mask: np.ndarray | None = None,
     roi_labels: np.ndarray | None = None,
+    exclude_mask: np.ndarray | None = None,
 ) -> np.ndarray:
     """Selection mask used for visualization and measurement in integrate_and_quantify.
 
     AND of target/reference masks, optionally intersected with an ROI. If roi_labels
-    are given (from radial), the outside-of-cell ring assigned to each cell is included.
+    are given (from radial), the outside-of-cell ring assigned to each cell is included;
+    ring pixels in `exclude_mask` (saturated outliers) are left out. Inside cells the
+    target/reference masks already drop them.
     """
     and_mask = tgt_mask & ref_mask
     if roi_mask is not None and roi_labels is not None:
+        ex = _valid_exclude(exclude_mask, and_mask.shape)
+        keep = ~ex if ex is not None else np.ones_like(and_mask, dtype=bool)
         selection_mask = np.zeros_like(and_mask, dtype=bool)
         labels = np.unique(masks); labels = labels[labels > 0]
         for lab in labels:
@@ -497,7 +511,7 @@ def build_selection_mask(
             # inside: respect AND mask gating within cell and ROI
             inside = and_mask & cell & roi_mask & (roi_labels == lab)
             # outside: ROI-labeled region assigned to this cell and outside the cell
-            outside = (roi_mask & (roi_labels == lab) & (~cell))
+            outside = (roi_mask & (roi_labels == lab) & (~cell)) & keep
             selection_mask |= (inside | outside)
         return selection_mask
     if roi_mask is not None:
@@ -528,6 +542,7 @@ def integrate_and_quantify(
     roi_labels: np.ndarray | None = None,
     ratio_ref_epsilon: float = 0.0,
     bg_region_mask: np.ndarray | None = None,
+    exclude_mask: np.ndarray | None = None,
 ):
     if masks is None or tgt_mask is None or ref_mask is None:
         raise ValueError("Run previous steps first.")
@@ -569,7 +584,9 @@ def integrate_and_quantify(
     ref_gray_nat = extract_single_channel(ref_nat, ref_chan)
     # Base AND mask (inside cells only)
     and_mask = tgt_mask & ref_mask
-    selection_mask = build_selection_mask(masks, tgt_mask, ref_mask, roi_mask, roi_labels)
+    selection_mask = build_selection_mask(masks, tgt_mask, ref_mask, roi_mask, roi_labels, exclude_mask=exclude_mask)
+    _ex = _valid_exclude(exclude_mask, and_mask.shape)
+    ring_keep = ~_ex if _ex is not None else np.ones_like(and_mask, dtype=bool)
     labels = np.unique(masks); labels = labels[labels > 0]
     try:
         px_area_um2 = float(pixel_width_um) * float(pixel_height_um)
@@ -581,7 +598,7 @@ def integrate_and_quantify(
         if roi_mask is not None and roi_labels is not None:
             # Per-label selection includes ROI outside the cell for this label
             idx_inside = and_mask & cell & roi_mask & (roi_labels == lab)
-            idx_out = roi_mask & (roi_labels == lab) & (~cell)
+            idx_out = roi_mask & (roi_labels == lab) & (~cell) & ring_keep
             idx = idx_inside | idx_out
         elif roi_mask is not None:
             idx = (and_mask & roi_mask) & cell

@@ -276,4 +276,29 @@ bf4 = _fn_writing('rad_tgt_mean_md')
 assert [i._id for i in bf4.inputs[-2:]] == out_ids[8:10], "step 4 must read the states step 2 writes"
 print("  OK")
 
+print("Test 9: ROI reads step-2 mask/saturation states; step-4 and ROI tables drop saturated ring pixels")
+bf_roi = _fn_writing('roi_table')
+roi_ids = [i._id for i in bf_roi.inputs]
+assert out_ids[2] in roi_ids and out_ids[5] in roi_ids, "ROI must read the mask states step 2 writes"
+assert roi_ids[-2:] == out_ids[8:10], "ROI must read the saturation states step 2 writes"
+# ring pixel saturated in the reference only (outside the cell, inside the radial band)
+_r9 = np.full((8, 8, 3), 40, np.uint8); _r9[1, 1] = 255
+_rim9 = Image.fromarray(_r9)
+_rsat9 = np.zeros((8, 8), bool); _rsat9[1, 1] = True
+_tsat9 = np.zeros((8, 8), bool)
+_cm = _cells > 0
+def _area(df):
+    return int(df.loc[df["label"] == 1, "area_and_px"].iloc[0])
+_a4 = (_tim, _rim9, _cells, 0.0, 200.0, 0, _cm, _cm, 'gray', 'gray', 1.0, 1.0,
+       False, 'dark_subtract', 50, 5.0, False, 'min-max', 0.0, 0.0, 1e-6, 'Whole image')
+a_none = _area(bf4.fn(*_a4, None, None)[5])
+a_sat = _area(bf4.fn(*_a4, _tsat9, _rsat9)[5])
+assert a_sat == a_none - 1, (a_none, a_sat)
+_aroi = (_tim, _rim9, _cells, 0, 0, 8, 8, 0.0, 200.0, 0, _cm, _cm, 'gray', 'gray', 1.0, 1.0,
+         False, 'dark_subtract', 50, 5.0, False, 'min-max', 0.0, 0.0, 1e-6, 'Whole image')
+r_none = _area(bf_roi.fn(*_aroi, None, None)[3])
+r_sat = _area(bf_roi.fn(*_aroi, _tsat9, _rsat9)[3])
+assert r_sat == r_none - 1, (r_none, r_sat)
+print("  OK")
+
 print("\nAll UI event wiring regression tests passed")

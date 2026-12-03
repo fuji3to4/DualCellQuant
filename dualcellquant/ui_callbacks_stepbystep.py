@@ -18,7 +18,7 @@ import numpy as np
 from dualcellquant import *
 import dualcellquant as dcq
 from dualcellquant.core import (
-    build_selection_mask, format_mask_mean_stats, format_array_mask_mean_stats, saturation_mask,
+    build_selection_mask, format_mask_mean_stats, format_array_mask_mean_stats, saturation_mask, saturation_union,
     preprocess_for_processing, dark_region_mask,
 )
 
@@ -230,15 +230,15 @@ def create_stepbystep_callbacks(components):
         mt = float(man_t) if (bg_en and bgm == "manual") else None
         mr = float(man_r) if (bg_en and bgm == "manual") else None
         reg = dark_region_mask(masks, dark_region)
+        ex = saturation_union(t_sat, r_sat)
         q_tar_ov, q_ref_ov, q_and_tiff, q_df, q_csv, q_tgt_on, q_ref_on, q_ratio = integrate_and_quantify(
             tgt_img, ref_img, masks, tmask, rmask, tchan, rchan, pw, ph,
             bool(bg_en), int(bg_r), bool(nm_en), nm_m,
             bg_mode=str(bg_mode), bg_dark_pct=float(dark_pct),
             manual_tar_bg=mt, manual_ref_bg=mr, roi_mask=rad_bool, roi_labels=rad_lbl, ratio_ref_epsilon=float(eps),
-            bg_region_mask=reg,
+            bg_region_mask=reg, exclude_mask=ex,
         )
-        sel = build_selection_mask(masks, tmask, rmask, rad_bool, rad_lbl)
-        ex = _union_sat(t_sat, r_sat)
+        sel = build_selection_mask(masks, tmask, rmask, rad_bool, rad_lbl, exclude_mask=ex)
         _pp = dict(use_native_scale=True, bg_enable=bool(bg_en), bg_radius=int(bg_r), bg_mode=str(bg_mode), bg_dark_pct=float(dark_pct), norm_enable=bool(nm_en), norm_method=nm_m, bg_region_mask=reg)
         t_md = format_array_mask_mean_stats(preprocess_for_processing(tgt_img, manual_background=mt, **_pp), tchan, sel, exclude=ex)
         r_md = format_array_mask_mean_stats(preprocess_for_processing(ref_img, manual_background=mr, **_pp), rchan, sel, exclude=ex)
@@ -479,15 +479,6 @@ def create_stepbystep_callbacks(components):
     )
     
     # Apply masks
-    def _union_sat(t_sat, r_sat):
-        """Pixels saturated in either channel at step 2 (None if neither state is set)."""
-        parts = [np.asarray(x, dtype=bool) for x in (t_sat, r_sat) if x is not None]
-        if not parts:
-            return None
-        if len(parts) == 2 and parts[0].shape != parts[1].shape:
-            return None
-        return np.logical_or.reduce(parts)
-
     def _apply_masks_both(tgt_img, ref_img, m, t_ch, t_sat, t_mode, t_p, t_mino, r_ch, r_sat, r_mode, r_p, r_mino):
         t_ov, t_tiff_path, t_mask = apply_mask(tgt_img, m, t_ch, t_sat, t_mode, t_p, t_mino, None, "target_mask")
         r_ov, r_tiff_path, r_mask = apply_mask(ref_img, m, r_ch, r_sat, r_mode, r_p, r_mino, None, "reference_mask")
@@ -560,7 +551,7 @@ def create_stepbystep_callbacks(components):
             bg_region_mask=reg,
         )
         sel = build_selection_mask(ms, tmask, rmask)
-        ex = _union_sat(t_sat, r_sat)
+        ex = saturation_union(t_sat, r_sat)
         _pp = dict(use_native_scale=True, bg_enable=bool(bg_en), bg_radius=int(bg_r), bg_mode=str(bg_mode), bg_dark_pct=float(dark_pct), norm_enable=bool(nm_en), norm_method=nm_m, bg_region_mask=reg)
         t_md = format_array_mask_mean_stats(preprocess_for_processing(tgt_img, manual_background=man_t, **_pp), tchan, sel, exclude=ex)
         r_md = format_array_mask_mean_stats(preprocess_for_processing(ref_img, manual_background=man_r, **_pp), rchan, sel, exclude=ex)
