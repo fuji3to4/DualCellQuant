@@ -127,4 +127,20 @@ assert len(result5) == 8
 assert result5[3].empty
 print("  OK")
 
+print("Test 11: build_roi_and_quantify dark_region changes BG-corrected table; default unchanged")
+_args = (
+    tgt_img, ref_img, masks, 1, 1, 7, 7,
+    0.0, 100.0, 0,
+    tgt_mask, ref_mask,
+    "gray", "gray", 1.0, 1.0,
+    True, "dark_subtract", 50, 5.0, False, "min-max",
+    None, None, 1e-6,
+)
+r_old = build_roi_and_quantify(*_args)
+r_whole = build_roi_and_quantify(*_args, dark_region="Whole image")
+r_in = build_roi_and_quantify(*_args, dark_region="Inside Cellpose cells")
+assert r_old[3].equals(r_whole[3])
+assert not r_in[3].equals(r_whole[3])
+print("  OK")
+
 print("\nAll ROI callback logic tests passed")

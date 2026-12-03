@@ -12,6 +12,7 @@ from dualcellquant import (
     radial_mask,
     integrate_and_quantify,
     save_bool_mask_tiff,
+    dark_region_mask,
 )
 
 
@@ -49,6 +50,7 @@ def build_roi_and_quantify(
     tgt_chan, ref_chan, pw, ph,
     bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m,
     man_t, man_r, eps,
+    dark_region="Whole image",
 ):
     """Filter cells by rectangle, build a radial band for the subset, intersect
     with the rectangle, and quantify. Mirrors Step 4's `_radial_and_quantify`
@@ -73,6 +75,8 @@ def build_roi_and_quantify(
     bgm = str(bg_mode)
     mt = float(man_t) if (bg_en and bgm == "manual") else None
     mr = float(man_r) if (bg_en and bgm == "manual") else None
+    # Region comes from the full (unfiltered) masks, not the rectangle subset.
+    reg = dark_region_mask(masks, dark_region)
 
     q_tar_ov, q_ref_ov, _q_and_tiff, q_df, q_csv, q_tgt_on, q_ref_on, q_ratio = integrate_and_quantify(
         tgt_img, ref_img, filtered_masks, tgt_mask, ref_mask, tgt_chan, ref_chan, pw, ph,
@@ -80,6 +84,7 @@ def build_roi_and_quantify(
         bg_mode=bgm, bg_dark_pct=float(dark_pct),
         manual_tar_bg=mt, manual_ref_bg=mr,
         roi_mask=final_roi_mask, roi_labels=rad_labels, ratio_ref_epsilon=float(eps),
+        bg_region_mask=reg,
     )
     tiff_path = save_bool_mask_tiff(final_roi_mask, "roi_radial_mask")
     return q_tar_ov, q_ref_ov, tiff_path, q_df, q_csv, q_tgt_on, q_ref_on, q_ratio
@@ -199,6 +204,7 @@ def create_roi_callbacks(components: dict) -> None:
     pp_bg_mode = components['pp_bg_mode']
     pp_bg_radius = components['pp_bg_radius']
     pp_dark_pct = components['pp_dark_pct']
+    pp_dark_region = components['pp_dark_region']
     pp_norm_enable = components['pp_norm_enable']
     pp_norm_method = components['pp_norm_method']
     bak_tar = components['bak_tar']
@@ -326,11 +332,12 @@ def create_roi_callbacks(components: dict) -> None:
 
     def _on_build(tgt_img, ref_img, masks, x0, y0, x1, y1, rin, rout, rmino,
                   tmask, rmask, tchan, rchan, pw, ph,
-                  bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps):
+                  bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region):
         tar_ov, ref_ov, tiff_path, q_df, q_csv, tgt_on, ref_on, ratio_img = build_roi_and_quantify(
             tgt_img, ref_img, masks, x0, y0, x1, y1, rin, rout, rmino,
             tmask, rmask, tchan, rchan, pw, ph,
             bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps,
+            dark_region=dark_region,
         )
         return tar_ov, ref_ov, tiff_path, q_df, q_csv, tgt_on, ref_on, ratio_img, q_df
 
@@ -341,7 +348,7 @@ def create_roi_callbacks(components: dict) -> None:
             rad_in, rad_out, rad_min_obj,
             tgt_mask_state, ref_mask_state, tgt_chan, ref_chan, px_w, px_h,
             pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method,
-            bak_tar, bak_ref, ratio_eps,
+            bak_tar, bak_ref, ratio_eps, pp_dark_region,
         ],
         outputs=[
             roi_tar_overlay, roi_ref_overlay, roi_tiff, roi_table, roi_csv,

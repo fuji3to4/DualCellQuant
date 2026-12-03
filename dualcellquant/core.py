@@ -87,6 +87,25 @@ def pil_to_numpy_native(img: Image.Image) -> np.ndarray:
         arr = arr[:, :, :3]
     return arr.astype(np.float32, copy=False)
 
+DARK_REGION_CHOICES = ["Whole image", "Outside Cellpose cells", "Inside Cellpose cells"]
+
+def dark_region_mask(masks: np.ndarray | None, region: str | None) -> np.ndarray | None:
+    """Boolean pool mask for dark-background estimation; None means whole image."""
+    if masks is None:
+        return None
+    if region == "Inside Cellpose cells":
+        return np.asarray(masks) > 0
+    if region == "Outside Cellpose cells":
+        return np.asarray(masks) == 0
+    return None
+
+def _dark_pool(ch: np.ndarray, region: np.ndarray | None) -> np.ndarray:
+    if region is not None:
+        r = np.asarray(region).astype(bool)
+        if r.shape == ch.shape and r.any():
+            return ch[r]
+    return ch.ravel()
+
 def background_correction(
     arr: np.ndarray,
     radius: int,
@@ -95,6 +114,7 @@ def background_correction(
     mode: str = "rolling",
     dark_pct: float = 5.0,
     manual_value: float | None = None,
+    bg_region_mask: np.ndarray | None = None,
 ) -> np.ndarray:
     if not enabled:
         return arr
@@ -102,8 +122,9 @@ def background_correction(
 
     def _dark_subtract_2d(ch: np.ndarray, pct: float) -> np.ndarray:
         p = float(np.clip(pct, 0.0, 50.0))
-        thr = float(np.percentile(ch, p))
-        dark = ch[ch <= thr]
+        pool = _dark_pool(ch, bg_region_mask)
+        thr = float(np.percentile(pool, p))
+        dark = pool[pool <= thr]
         if dark.size == 0:
             return ch
         m = float(np.mean(dark))
@@ -154,15 +175,18 @@ def preprocess_for_processing(
     norm_enable: bool = False,
     norm_method: str = "z-score",
     manual_background: float | None = None,
+    bg_region_mask: np.ndarray | None = None,
 ) -> np.ndarray:
     arr = pil_to_numpy_native(img) if use_native_scale else pil_to_numpy(img)
     arr = background_correction(
-        arr, int(bg_radius), bool(bg_enable), mode=bg_mode, dark_pct=float(bg_dark_pct), manual_value=manual_background
+        arr, int(bg_radius), bool(bg_enable), mode=bg_mode, dark_pct=float(bg_dark_pct), manual_value=manual_background,
+        bg_region_mask=bg_region_mask,
     )
     arr = normalize_array(arr, bool(norm_enable), norm_method)
     return arr.astype(np.float32, copy=False)
 
-def compute_dark_background(img: Image.Image, chan, pct: float, use_native_scale: bool = True) -> float:
+def compute_dark_background(img: Image.Image, chan, pct: float, use_native_scale: bool = True,
+                            bg_region_mask: np.ndarray | None = None) -> float:
     arr = pil_to_numpy_native(img) if use_native_scale else pil_to_numpy(img)
     if arr.ndim == 3 and arr.shape[2] >= 3:
         ch = extract_single_channel(arr, chan)
@@ -170,8 +194,9 @@ def compute_dark_background(img: Image.Image, chan, pct: float, use_native_scale
         ch = arr.astype(np.float32, copy=False)
     p = float(np.clip(pct, 0.0, 50.0))
     try:
-        thr = float(np.percentile(ch, p))
-        dark = ch[ch <= thr]
+        pool = _dark_pool(ch, bg_region_mask)
+        thr = float(np.percentile(pool, p))
+        dark = pool[pool <= thr]
         if dark.size == 0:
             return 0.0
         return float(np.mean(dark))
@@ -184,7 +209,14 @@ def mask_mean_stats(img: Image.Image, chan, mask: np.ndarray) -> tuple[float | N
     Returns (mean_in, mean_out); a side with no pixels is None, and a mask whose
     shape does not match the image gives (None, None).
     """
-    ch = extract_single_channel(pil_to_numpy_native(img), chan)
+    return array_mask_mean_stats(pil_to_numpy_native(img), chan, mask)
+
+def array_mask_mean_stats(arr: np.ndarray, chan, mask: np.ndarray) -> tuple[float | None, float | None]:
+    """Mean of `chan` of a 2-D or HxWx3 array inside and outside `mask`.
+
+    Same rules as mask_mean_stats (None for an empty side, (None, None) on shape mismatch).
+    """
+    ch = extract_single_channel(np.asarray(arr), chan)
     m = np.asarray(mask).astype(bool)
     if m.shape != ch.shape[:2]:
         return None, None
@@ -194,13 +226,22 @@ def mask_mean_stats(img: Image.Image, chan, mask: np.ndarray) -> tuple[float | N
     mean_out = float(np.mean(outside)) if outside.size else None
     return mean_in, mean_out
 
+def format_mean_text(mean_in: float | None, mean_out: float | None) -> str:
+    """One-line display text for in/outside means; None renders as n/a."""
+    fmt = lambda v: "n/a" if v is None else f"{v:.6g}"
+    return f"Mean — in mask: {fmt(mean_in)} / outside: {fmt(mean_out)}"
+
+def format_array_mask_mean_stats(arr: np.ndarray | None, chan, mask: np.ndarray | None) -> str:
+    """Display text for array_mask_mean_stats; "" when arr or mask is missing."""
+    if arr is None or mask is None:
+        return ""
+    return format_mean_text(*array_mask_mean_stats(arr, chan, mask))
+
 def format_mask_mean_stats(img: Image.Image | None, chan, mask: np.ndarray | None) -> str:
     """One-line display text for mask_mean_stats; "" when img or mask is missing."""
     if img is None or mask is None:
         return ""
-    mean_in, mean_out = mask_mean_stats(img, chan, mask)
-    fmt = lambda v: "n/a" if v is None else f"{v:.6g}"
-    return f"Mean (raw) — in mask: {fmt(mean_in)} / outside: {fmt(mean_out)}"
+    return format_mean_text(*mask_mean_stats(img, chan, mask))
 
 def extract_single_channel(img: np.ndarray, chan) -> np.ndarray:
     if img.ndim == 2:
@@ -466,6 +507,7 @@ def integrate_and_quantify(
     roi_mask: np.ndarray | None = None,
     roi_labels: np.ndarray | None = None,
     ratio_ref_epsilon: float = 0.0,
+    bg_region_mask: np.ndarray | None = None,
 ):
     if masks is None or tgt_mask is None or ref_mask is None:
         raise ValueError("Run previous steps first.")
@@ -475,12 +517,14 @@ def integrate_and_quantify(
         bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
         norm_enable=pp_norm_enable, norm_method=pp_norm_method,
         manual_background=manual_tar_bg,
+        bg_region_mask=bg_region_mask,
     )
     ref_vis = preprocess_for_processing(
         reference_img, use_native_scale=False,
         bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
         norm_enable=pp_norm_enable, norm_method=pp_norm_method,
         manual_background=manual_ref_bg,
+        bg_region_mask=bg_region_mask,
     )
     if tgt_vis.shape[:2] != ref_vis.shape[:2]:
         raise ValueError("Image size mismatch between target and reference")
@@ -490,12 +534,14 @@ def integrate_and_quantify(
         bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
         norm_enable=pp_norm_enable, norm_method=pp_norm_method,
         manual_background=manual_tar_bg,
+        bg_region_mask=bg_region_mask,
     )
     ref_nat = preprocess_for_processing(
         reference_img, use_native_scale=True,
         bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
         norm_enable=pp_norm_enable, norm_method=pp_norm_method,
         manual_background=manual_ref_bg,
+        bg_region_mask=bg_region_mask,
     )
     tgt_gray_vis = extract_single_channel(tgt_vis, tgt_chan)
     ref_gray_vis = extract_single_channel(ref_vis, ref_chan)

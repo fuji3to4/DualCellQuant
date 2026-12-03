@@ -204,14 +204,14 @@ def build_ui():
                                     gr.Markdown("**Target mask settings**")
                                     tgt_chan = gr.Radio(["gray","R","G","B"], value="gray", label="Target channel")
                                     tgt_mask_mode = gr.Dropdown(["none","global_percentile","global_otsu","per_cell_percentile","per_cell_otsu"], value="none", label="Masking mode")
-                                    tgt_pct = gr.Slider(0.0, 100.0, value=75.0, step=1.0, label="Percentile (Top p%)")
+                                    tgt_pct = gr.Slider(0.0, 100.0, value=75.0, step=1.0, label="Percentile (Top p%)", visible=False)
                                     tgt_sat_limit = gr.Slider(0, 255, value=254, step=1, label="Saturation limit (abs, 8-bit scale)")
                                     tgt_min_obj = gr.Slider(0, 2000, value=50, step=10, label="Remove small objects (px)")
                                 with gr.Column():
                                     gr.Markdown("**Reference mask settings**")
                                     ref_chan = gr.Radio(["gray","R","G","B"], value="gray", label="Reference channel")
                                     ref_mask_mode = gr.Dropdown(["none","global_percentile","global_otsu","per_cell_percentile","per_cell_otsu"], value="none", label="Masking mode")
-                                    ref_pct = gr.Slider(0.0, 100.0, value=75.0, step=1.0, label="Percentile (Top p%)")
+                                    ref_pct = gr.Slider(0.0, 100.0, value=75.0, step=1.0, label="Percentile (Top p%)", visible=False)
                                     ref_sat_limit = gr.Slider(0, 255, value=254, step=1, label="Saturation limit (abs, 8-bit scale)")
                                     ref_min_obj = gr.Slider(0, 2000, value=50, step=10, label="Remove small objects (px)")
                         
@@ -232,8 +232,9 @@ def build_ui():
                             with gr.Column():
                                 pp_bg_enable = gr.Checkbox(value=False, label="Background correction")
                                 pp_bg_mode = gr.Dropdown(["rolling","dark_subtract","manual"], value="dark_subtract", label="BG method")
-                                pp_bg_radius = gr.Slider(1, 300, value=50, step=1, label="Rolling ball radius (px)")
+                                pp_bg_radius = gr.Slider(1, 300, value=50, step=1, label="Rolling ball radius (px)", visible=False)
                                 pp_dark_pct = gr.Slider(0.0, 50.0, value=5.0, step=0.5, label="Dark percentile (%)")
+                                pp_dark_region = gr.Radio(DARK_REGION_CHOICES, value="Whole image", label="Dark BG region", elem_id="pp_dark_region")
                                 
                                 with gr.Row():
                                     bak_tar = gr.Number(value=1.0, label="Target background", scale=1)
@@ -328,7 +329,7 @@ def build_ui():
                                 roi_tar_overlay = gr.Image(type="pil", label="Target overlay (ROI ∩ Radial AND mask)", width=600)
                                 roi_ref_overlay = gr.Image(type="pil", label="Reference overlay (ROI ∩ Radial AND mask)", width=600)
                             roi_tiff = gr.File(label="Download ROI mask (TIFF)")
-                            roi_table = gr.Dataframe(label="ROI per-cell intensities & ratios", interactive=False, pinned_columns=1)
+                            roi_table = gr.Dataframe(label="ROI per-cell intensities & ratios", interactive=False, pinned_columns=1, elem_id="roi_table")
                             roi_csv = gr.File(label="Download ROI CSV")
                             with gr.Row():
                                 roi_tgt_on_and_img = gr.Image(type="pil", label="Target on ROI mask", width=600)
@@ -354,7 +355,7 @@ def build_ui():
                             'rad_in': rad_in, 'rad_out': rad_out, 'rad_min_obj': rad_min_obj,
                             'tgt_chan': tgt_chan, 'ref_chan': ref_chan, 'px_w': px_w, 'px_h': px_h,
                             'pp_bg_enable': pp_bg_enable, 'pp_bg_mode': pp_bg_mode, 'pp_bg_radius': pp_bg_radius,
-                            'pp_dark_pct': pp_dark_pct, 'pp_norm_enable': pp_norm_enable, 'pp_norm_method': pp_norm_method,
+                            'pp_dark_pct': pp_dark_pct, 'pp_dark_region': pp_dark_region, 'pp_norm_enable': pp_norm_enable, 'pp_norm_method': pp_norm_method,
                             'bak_tar': bak_tar, 'bak_ref': bak_ref, 'ratio_eps': ratio_eps,
                         }
                         create_roi_callbacks(roi_components)
@@ -366,8 +367,8 @@ def build_ui():
                             with gr.Accordion("5. Radial intensity profile", open=True):
                                 prof_start = gr.Number(value=0.0, label="Start %", scale=1)
                                 prof_end = gr.Number(value=150.0, label="End %", scale=1)
-                                prof_window_size = gr.Number(value=5.0, label="Window size (%)", scale=1)
-                                prof_window_step = gr.Number(value=2.0, label="Window moving step (%)", scale=1)
+                                prof_window_size = gr.Number(value=10.0, label="Window size (%)", scale=1)
+                                prof_window_step = gr.Number(value=5.0, label="Window moving step (%)", scale=1)
                                 # Deprecated (moving average). Hidden to reduce clutter; SG is used for plotting/detection.
                                 prof_smoothing = gr.Number(value=1, label="[deprecated] Plot smoothing (moving avg bins)", scale=1, visible=False)
 
@@ -397,7 +398,7 @@ def build_ui():
                             profile_show_ratio = gr.Checkbox(value=True, label="Show T/R ratio curve")
                             run_prof_single_btn = gr.Button("Changed label, update profile",)
                             
-                            profile_plot = gr.Image(type="pil", label="Radial profile (3-col grid)", width=900)
+                            profile_plot = gr.Image(type="pil", label="Radial profile (3-col grid)", width=900, elem_id="profile_plot")
                             
                             gr.Markdown("## 6. Radial Peak Difference Analysis")
                             # Peak difference section
@@ -407,7 +408,7 @@ def build_ui():
                                 peak_algo = gr.Dropdown([
                                     "first_local_top",
                                     "global_max",
-                                ], value="first_local_top", label="Peak algorithm")
+                                ], value="global_max", label="Peak algorithm")
                                 peak_slope_eps_rel = gr.Number(value=0.001, label="Slope eps (relative)")
                             
                             run_peak_diff_btn = gr.Button("6. Compute Peak Differences")
@@ -436,7 +437,7 @@ def build_ui():
                     'tgt_mask_state': tgt_mask_state, 'ref_overlay': ref_overlay, 'ref_tiff': ref_tiff,
                     'ref_mask_state': ref_mask_state,
                     'pp_bg_enable': pp_bg_enable, 'pp_bg_mode': pp_bg_mode, 'pp_bg_radius': pp_bg_radius,
-                    'pp_dark_pct': pp_dark_pct, 'pp_norm_enable': pp_norm_enable, 'pp_norm_method': pp_norm_method,
+                    'pp_dark_pct': pp_dark_pct, 'pp_dark_region': pp_dark_region, 'pp_norm_enable': pp_norm_enable, 'pp_norm_method': pp_norm_method,
                     'bak_tar': bak_tar, 'bak_ref': bak_ref, 'ratio_eps': ratio_eps,
                     'px_w': px_w, 'px_h': px_h,
                     'integrate_btn': integrate_btn, 'integrate_tar_overlay': integrate_tar_overlay,
@@ -483,30 +484,24 @@ def build_ui():
                         peak_min_pct, peak_max_pct, peak_algo, sg_window, sg_poly, peak_slope_eps_rel,
                         ratio_eps,
                         label_scale,
+                        pp_dark_region,
                     ],
                     js=f"""
                     () => {{
-                        try {{
-                            const raw = localStorage.getItem('{SETTINGS_KEY}');
-                            const d = {{
-                                seg_source: 'target', seg_chan: 'gray', diameter: 0, flow_th: 0.4, cellprob_th: 0.0, use_gpu: true, seg_drop_edge: true,
-                                pp_bg_enable: false, pp_bg_mode: 'rolling', pp_bg_radius: 50, pp_dark_pct: 5.0, pp_norm_enable: false, pp_norm_method: 'z-score',
-                                rad_in: 0.0, rad_out: 100.0, rad_min_obj: 50,
-                                tgt_chan: 'gray', tgt_mask_mode: 'none', tgt_sat_limit: 254, tgt_pct: 75.0, tgt_min_obj: 50,
-                                ref_chan: 'gray', ref_mask_mode: 'none', ref_sat_limit: 254, ref_pct: 75.0, ref_min_obj: 50,
-                                px_w: 1.0, px_h: 1.0,
-                                prof_start: 0.0, prof_end: 150.0, prof_window_size: 10.0, prof_window_step: 5.0, prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
-                                peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2, peak_slope_eps_rel: 0.001,
-                                ratio_eps: 1e-6,
-                                label_scale: {float(LABEL_SCALE)},
-                            }};
-                            let s = raw ? {{...d, ...JSON.parse(raw)}} : d;
-                            const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
-                            s.seg_chan = mapChan(s.seg_chan);
-                            s.tgt_chan = mapChan(s.tgt_chan);
-                            s.ref_chan = mapChan(s.ref_chan);
-                            // sanitize deprecated algo
-                            if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                        const d = {{
+                            seg_source: 'target', seg_chan: 'gray', diameter: 0, flow_th: 0.4, cellprob_th: 0.0, use_gpu: true, seg_drop_edge: true,
+                            pp_bg_enable: false, pp_bg_mode: 'dark_subtract', pp_bg_radius: 50, pp_dark_pct: 5.0, pp_norm_enable: false, pp_norm_method: 'min-max',
+                            rad_in: 0.0, rad_out: 100.0, rad_min_obj: 50,
+                            tgt_chan: 'gray', tgt_mask_mode: 'none', tgt_sat_limit: 254, tgt_pct: 75.0, tgt_min_obj: 50,
+                            ref_chan: 'gray', ref_mask_mode: 'none', ref_sat_limit: 254, ref_pct: 75.0, ref_min_obj: 50,
+                            px_w: 1.0, px_h: 1.0,
+                            prof_start: 0.0, prof_end: 150.0, prof_window_size: 10.0, prof_window_step: 5.0, prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
+                            peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2, peak_slope_eps_rel: 0.001,
+                            ratio_eps: 1e-6,
+                            label_scale: {float(LABEL_SCALE)},
+                            pp_dark_region: 'Whole image',
+                        }};
+                        const build = (s) => {{
                             return [
                                 s.seg_source,
                                 s.seg_chan,
@@ -553,21 +548,22 @@ def build_ui():
                                 s.peak_slope_eps_rel,
                                 s.ratio_eps,
                                 s.label_scale,
+                                s.pp_dark_region,
                             ];
+                        }};
+                        try {{
+                            const raw = localStorage.getItem('{SETTINGS_KEY}');
+                            let s = raw ? {{...d, ...JSON.parse(raw)}} : {{...d}};
+                            const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
+                            s.seg_chan = mapChan(s.seg_chan);
+                            s.tgt_chan = mapChan(s.tgt_chan);
+                            s.ref_chan = mapChan(s.ref_chan);
+                            // sanitize deprecated algo
+                            if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                            return build(s);
                         }} catch (e) {{
                             console.warn('Failed to load saved settings:', e);
-                            return [
-                                'target', 'gray', 0, 0.4, 0.0, true, true,
-                                false, 'rolling', 50, 5.0, false, 'z-score',
-                                0.0, 100.0, 50,
-                                'gray', 'global_percentile', 75.0, 254, 50,
-                                'gray', 'global_percentile', 75.0, 254, 50,
-                                1.0, 1.0,
-                                0.0, 150.0, 10.0, 5.0, 1, true, true,
-                                60.0, 120.0, 'global_max', 5, 2, 0.001,
-                                1e-6,
-                                {float(LABEL_SCALE)},
-                            ];
+                            return build(d);
                         }}
                     }}
                     """,
@@ -601,6 +597,7 @@ def build_ui():
                     (ref_chan, 'ref_chan'), (ref_mask_mode, 'ref_mask_mode'), (ref_sat_limit, 'ref_sat_limit'), (ref_pct, 'ref_pct'), (ref_min_obj, 'ref_min_obj'),
                     (px_w, 'px_w'), (px_h, 'px_h'), (label_scale, 'label_scale'),
                     (prof_start, 'prof_start'), (prof_end, 'prof_end'), (prof_window_size, 'prof_window_size'), (prof_window_step, 'prof_window_step'), (prof_smoothing, 'prof_smoothing'), (prof_show_err, 'prof_show_err'), (profile_show_ratio, 'profile_show_ratio'), (peak_min_pct, 'peak_min_pct'), (peak_max_pct, 'peak_max_pct'), (peak_algo, 'peak_algo'), (sg_window, 'sg_window'), (sg_poly, 'sg_poly'), (peak_slope_eps_rel, 'peak_slope_eps_rel'), (ratio_eps, 'ratio_eps'),
+                    (pp_dark_region, 'pp_dark_region'),
                 ]:
                     _persist_change(comp, key)
 
@@ -646,6 +643,7 @@ def build_ui():
                         peak_min_pct, peak_max_pct, peak_algo, sg_window, sg_poly, peak_slope_eps_rel, ratio_eps,
                         label_scale,
                         roi_x0, roi_y0, roi_x1, roi_y1,
+                        pp_dark_region,
                     ],
                     js=f"""
                     () => {{
@@ -666,6 +664,7 @@ def build_ui():
                             60.0, 120.0, 'global_max', 5, 2, 0.001, {float(1e-6)},
                             {float(LABEL_SCALE)},
                             0, 0, 0, 0,
+                            'Whole image',
                         ];
                     }}
                     """,
@@ -733,7 +732,7 @@ def build_ui():
                                 pp_bg_enable_q = gr.Checkbox(value=False, label="Background correction")
                                 pp_bg_mode_q = gr.Dropdown(["rolling", "dark_subtract", "manual"], 
                                                         value="dark_subtract", label="BG method")
-                                pp_bg_radius_q = gr.Slider(1, 300, value=50, step=1, label="Rolling radius")
+                                pp_bg_radius_q = gr.Slider(1, 300, value=50, step=1, label="Rolling radius", visible=False)
                                 pp_dark_pct_q = gr.Slider(0.0, 50.0, value=5.0, step=0.5, label="Dark pct")
                                 with gr.Row():
                                     bak_tar_q = gr.Number(value=1.0, label="Target BG")
@@ -879,26 +878,18 @@ def build_ui():
                     ],
                     js=f"""
                     () => {{
-                        try {{
-                            const raw = localStorage.getItem('{SETTINGS_KEY}');
-                            const d = {{
-                                seg_source: 'target', seg_chan: 'gray', diameter: 0, flow_th: 0.4, cellprob_th: 0.0, use_gpu: true, seg_drop_edge: true,
-                                tgt_chan: 'gray', tgt_mask_mode: 'none', tgt_pct: 75.0, tgt_sat_limit: 254, tgt_min_obj: 50,
-                                ref_chan: 'gray', ref_mask_mode: 'none', ref_pct: 75.0, ref_sat_limit: 254, ref_min_obj: 50,
-                                pp_bg_enable: false, pp_bg_mode: 'dark_subtract', pp_bg_radius: 50, pp_dark_pct: 5.0,
-                                pp_norm_enable: false, pp_norm_method: 'min-max',
-                                prof_start: 0.0, prof_end: 150.0, prof_window_size: 10.0, prof_window_step: 5.0,
-                                prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
-                                peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2, peak_slope_eps_rel: 0.001,
-                                ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
-                            }};
-                            let s = raw ? {{...d, ...JSON.parse(raw)}} : d;
-                            const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
-                            s.seg_chan = mapChan(s.seg_chan);
-                            s.tgt_chan = mapChan(s.tgt_chan);
-                            s.ref_chan = mapChan(s.ref_chan);
-                            // sanitize deprecated algo
-                            if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                        const d = {{
+                            seg_source: 'target', seg_chan: 'gray', diameter: 0, flow_th: 0.4, cellprob_th: 0.0, use_gpu: true, seg_drop_edge: true,
+                            tgt_chan: 'gray', tgt_mask_mode: 'none', tgt_pct: 75.0, tgt_sat_limit: 254, tgt_min_obj: 50,
+                            ref_chan: 'gray', ref_mask_mode: 'none', ref_pct: 75.0, ref_sat_limit: 254, ref_min_obj: 50,
+                            pp_bg_enable: false, pp_bg_mode: 'dark_subtract', pp_bg_radius: 50, pp_dark_pct: 5.0,
+                            pp_norm_enable: false, pp_norm_method: 'min-max',
+                            prof_start: 0.0, prof_end: 150.0, prof_window_size: 10.0, prof_window_step: 5.0,
+                            prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
+                            peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2, peak_slope_eps_rel: 0.001,
+                            ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
+                        }};
+                        const build = (s) => {{
                             return [
                                 s.seg_source, s.seg_chan, s.diameter, s.flow_th, s.cellprob_th, s.use_gpu, s.seg_drop_edge,
                                 s.tgt_chan, s.tgt_mask_mode, s.tgt_pct, s.tgt_sat_limit, s.tgt_min_obj,
@@ -911,9 +902,20 @@ def build_ui():
                                 s.sg_window, s.sg_poly, s.peak_slope_eps_rel,
                                 s.ratio_eps, s.px_w, s.px_h,
                             ];
+                        }};
+                        try {{
+                            const raw = localStorage.getItem('{SETTINGS_KEY}');
+                            let s = raw ? {{...d, ...JSON.parse(raw)}} : {{...d}};
+                            const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
+                            s.seg_chan = mapChan(s.seg_chan);
+                            s.tgt_chan = mapChan(s.tgt_chan);
+                            s.ref_chan = mapChan(s.ref_chan);
+                            // sanitize deprecated algo
+                            if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                            return build(s);
                         }} catch (e) {{
                             console.warn('Failed to load saved settings:', e);
-                            return Array(36).fill(null);
+                            return build(d);
                         }}
                     }}
                     """,
@@ -977,26 +979,18 @@ def build_ui():
             ],
             js=f"""
             () => {{
-                try {{
-                    const raw = localStorage.getItem('{SETTINGS_KEY}');
-                    const d = {{
-                        seg_source: 'target', seg_chan: 'gray', diameter: 0, flow_th: 0.4, cellprob_th: 0.0, use_gpu: true,
-                        tgt_chan: 'gray', tgt_mask_mode: 'none', tgt_pct: 75.0, tgt_sat_limit: 254, tgt_min_obj: 50,
-                        ref_chan: 'gray', ref_mask_mode: 'none', ref_pct: 75.0, ref_sat_limit: 254, ref_min_obj: 50,
-                        pp_bg_enable: false, pp_bg_mode: 'dark_subtract', pp_bg_radius: 50, pp_dark_pct: 5.0,
-                        pp_norm_enable: false, pp_norm_method: 'min-max',
-                        prof_start: 0.0, prof_end: 150.0, prof_window_size: 10.0, prof_window_step: 5.0,
-                                prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
-                        peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2,
-                        ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
-                    }};
-                    let s = raw ? {{...d, ...JSON.parse(raw)}} : d;
-                    const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
-                    s.seg_chan = mapChan(s.seg_chan);
-                    s.tgt_chan = mapChan(s.tgt_chan);
-                    s.ref_chan = mapChan(s.ref_chan);
-                    // sanitize deprecated algo
-                    if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                const d = {{
+                    seg_source: 'target', seg_chan: 'gray', diameter: 0, flow_th: 0.4, cellprob_th: 0.0, use_gpu: true, seg_drop_edge: true,
+                    tgt_chan: 'gray', tgt_mask_mode: 'none', tgt_pct: 75.0, tgt_sat_limit: 254, tgt_min_obj: 50,
+                    ref_chan: 'gray', ref_mask_mode: 'none', ref_pct: 75.0, ref_sat_limit: 254, ref_min_obj: 50,
+                    pp_bg_enable: false, pp_bg_mode: 'dark_subtract', pp_bg_radius: 50, pp_dark_pct: 5.0,
+                    pp_norm_enable: false, pp_norm_method: 'min-max',
+                    prof_start: 0.0, prof_end: 150.0, prof_window_size: 10.0, prof_window_step: 5.0,
+                            prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
+                    peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2,
+                    ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
+                }};
+                const build = (s) => {{
                     return [
                         s.seg_source, s.seg_chan, s.diameter, s.flow_th, s.cellprob_th, s.use_gpu, s.seg_drop_edge,
                         s.tgt_chan, s.tgt_mask_mode, s.tgt_pct, s.tgt_sat_limit, s.tgt_min_obj,
@@ -1008,9 +1002,20 @@ def build_ui():
                         s.peak_min_pct, s.peak_max_pct, s.peak_algo, s.sg_window, s.sg_poly,
                         s.ratio_eps, s.px_w, s.px_h,
                     ];
+                }};
+                try {{
+                    const raw = localStorage.getItem('{SETTINGS_KEY}');
+                    let s = raw ? {{...d, ...JSON.parse(raw)}} : {{...d}};
+                    const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
+                    s.seg_chan = mapChan(s.seg_chan);
+                    s.tgt_chan = mapChan(s.tgt_chan);
+                    s.ref_chan = mapChan(s.ref_chan);
+                    // sanitize deprecated algo
+                    if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                    return build(s);
                 }} catch (e) {{
                     console.warn('Failed to reload settings on tab switch:', e);
-                    return Array(37).fill(null);
+                    return build(d);
                 }}
             }}
             """,
@@ -1033,24 +1038,18 @@ def build_ui():
             ],
             js=f"""
             () => {{
-                try {{
-                    const raw = localStorage.getItem('{SETTINGS_KEY}');
-                    const d = {{
-                        seg_source: 'target', seg_chan: 'gray', diameter: 0, flow_th: 0.4, cellprob_th: 0.0, use_gpu: true,
-                        tgt_chan: 'gray', tgt_mask_mode: 'none', tgt_pct: 75.0, tgt_sat_limit: 254, tgt_min_obj: 50,
-                        ref_chan: 'gray', ref_mask_mode: 'none', ref_pct: 75.0, ref_sat_limit: 254, ref_min_obj: 50,
-                        pp_bg_enable: false, pp_bg_mode: 'dark_subtract', pp_bg_radius: 50, pp_dark_pct: 5.0,
-                        pp_norm_enable: false, pp_norm_method: 'min-max',
-                        prof_start: 0.0, prof_end: 150.0, prof_window_size: 10.0, prof_window_step: 5.0,
-                        prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
-                        peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2,
-                        ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
-                    }};
-                    let s = raw ? {{...d, ...JSON.parse(raw)}} : d;
-                    const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
-                    s.seg_chan = mapChan(s.seg_chan);
-                    s.tgt_chan = mapChan(s.tgt_chan);
-                    s.ref_chan = mapChan(s.ref_chan);
+                const d = {{
+                    seg_source: 'target', seg_chan: 'gray', diameter: 0, flow_th: 0.4, cellprob_th: 0.0, use_gpu: true, seg_drop_edge: true,
+                    tgt_chan: 'gray', tgt_mask_mode: 'none', tgt_pct: 75.0, tgt_sat_limit: 254, tgt_min_obj: 50,
+                    ref_chan: 'gray', ref_mask_mode: 'none', ref_pct: 75.0, ref_sat_limit: 254, ref_min_obj: 50,
+                    pp_bg_enable: false, pp_bg_mode: 'dark_subtract', pp_bg_radius: 50, pp_dark_pct: 5.0,
+                    pp_norm_enable: false, pp_norm_method: 'min-max',
+                    prof_start: 0.0, prof_end: 150.0, prof_window_size: 10.0, prof_window_step: 5.0,
+                    prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
+                    peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2,
+                    ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
+                }};
+                const build = (s) => {{
                     return [
                         s.seg_source, s.seg_chan, s.diameter, s.flow_th, s.cellprob_th, s.use_gpu, s.seg_drop_edge,
                         s.tgt_chan, s.tgt_mask_mode, s.tgt_pct, s.tgt_sat_limit, s.tgt_min_obj,
@@ -1062,9 +1061,18 @@ def build_ui():
                         s.peak_min_pct, s.peak_max_pct, s.peak_algo, s.sg_window, s.sg_poly,
                         s.ratio_eps, s.px_w, s.px_h,
                     ];
+                }};
+                try {{
+                    const raw = localStorage.getItem('{SETTINGS_KEY}');
+                    let s = raw ? {{...d, ...JSON.parse(raw)}} : {{...d}};
+                    const mapChan = (v) => ({{0:'gray',1:'R',2:'G',3:'B'}})[v] ?? v;
+                    s.seg_chan = mapChan(s.seg_chan);
+                    s.tgt_chan = mapChan(s.tgt_chan);
+                    s.ref_chan = mapChan(s.ref_chan);
+                    return build(s);
                 }} catch (e) {{
                     console.warn('Failed to reload settings on tab switch:', e);
-                    return Array(37).fill(null);
+                    return build(d);
                 }}
             }}
             """,
