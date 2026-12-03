@@ -60,3 +60,21 @@ a = preprocess_for_processing(img, bg_region_mask=None, **kw)
 b = preprocess_for_processing(img, **kw)
 assert np.array_equal(a, b)
 print("  OK")
+
+print("Test 6: radial_profile_all_cells forwards bg_region_mask")
+from dualcellquant.radial import radial_profile_all_cells
+yy, xx = np.mgrid[:40, :40]
+disc = (yy - 20) ** 2 + (xx - 20) ** 2 <= 8 ** 2
+big = np.full((40, 40), 20, np.uint8)
+big[disc] = 100
+big_img = Image.fromarray(big)
+big_masks = disc.astype(np.int32)
+rp_args = (big_img, big_img, big_masks, 0, 0, 0, 100, 50, 50, True, 50, False, "none")
+rp_kw = dict(bg_mode="dark_subtract", bg_dark_pct=50)
+df_whole, _ = radial_profile_all_cells(*rp_args, bg_region_mask=None, **rp_kw)
+df_inside, _ = radial_profile_all_cells(*rp_args, bg_region_mask=(big_masks > 0), **rp_kw)
+diff = df_whole["mean_target"].iloc[0] - df_inside["mean_target"].iloc[0]
+assert diff > 50, diff
+df_default, _ = radial_profile_all_cells(*rp_args, **rp_kw)
+assert df_default["mean_target"].equals(df_whole["mean_target"])
+print("  OK")

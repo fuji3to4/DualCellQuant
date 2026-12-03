@@ -186,6 +186,7 @@ def _radial_profile_analysis_impl(
     show_errorbars: bool = True,
     ratio_ref_epsilon: float = 0.0,
     axis_mode: str = "pct",
+    bg_region_mask: np.ndarray | None = None,
 ):
     if masks is None:
         raise ValueError("Segmentation masks not provided. Run segmentation first.")
@@ -204,13 +205,13 @@ def _radial_profile_analysis_impl(
             target_img, use_native_scale=True,
             bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
             norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_tar_bg,
+            manual_background=manual_tar_bg, bg_region_mask=bg_region_mask,
         )
         ref_nat = preprocess_for_processing(
             reference_img, use_native_scale=True,
             bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
             norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_ref_bg,
+            manual_background=manual_ref_bg, bg_region_mask=bg_region_mask,
         )
     tgt_gray = extract_single_channel(tgt_nat, tgt_chan)
     ref_gray = extract_single_channel(ref_nat, ref_chan)
@@ -410,6 +411,7 @@ def radial_profile_analysis(
     window_bins: int = 1,
     show_errorbars: bool = True,
     ratio_ref_epsilon: float = 0.0,
+    bg_region_mask: np.ndarray | None = None,
 ):
     return _radial_profile_analysis_impl(
         target_img, reference_img, masks,
@@ -420,7 +422,7 @@ def radial_profile_analysis(
         manual_tar_bg=manual_tar_bg, manual_ref_bg=manual_ref_bg,
         window_bins=window_bins, show_errorbars=show_errorbars,
         ratio_ref_epsilon=ratio_ref_epsilon,
-        axis_mode="pct",
+        axis_mode="pct", bg_region_mask=bg_region_mask,
     )
 
 def radial_profile_analysis_px(
@@ -445,6 +447,7 @@ def radial_profile_analysis_px(
     window_bins: int = 1,
     show_errorbars: bool = True,
     ratio_ref_epsilon: float = 0.0,
+    bg_region_mask: np.ndarray | None = None,
 ):
     return _radial_profile_analysis_impl(
         target_img, reference_img, masks,
@@ -455,7 +458,7 @@ def radial_profile_analysis_px(
         manual_tar_bg=manual_tar_bg, manual_ref_bg=manual_ref_bg,
         window_bins=window_bins, show_errorbars=show_errorbars,
         ratio_ref_epsilon=ratio_ref_epsilon,
-        axis_mode="px",
+        axis_mode="px", bg_region_mask=bg_region_mask,
     )
 
 def radial_profile_single(
@@ -481,6 +484,7 @@ def radial_profile_single(
     window_bins: int = 1,
     show_errorbars: bool = True,
     ratio_ref_epsilon: float = 0.0,
+    bg_region_mask: np.ndarray | None = None,
 ):
     # Preprocess once (skip when both BG and normalization are disabled)
     if not bool(pp_bg_enable) and not bool(pp_norm_enable):
@@ -491,13 +495,13 @@ def radial_profile_single(
             target_img, use_native_scale=True,
             bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
             norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_tar_bg,
+            manual_background=manual_tar_bg, bg_region_mask=bg_region_mask,
         )
         ref_nat = preprocess_for_processing(
             reference_img, use_native_scale=True,
             bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
             norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_ref_bg,
+            manual_background=manual_ref_bg, bg_region_mask=bg_region_mask,
         )
     tgt_gray = extract_single_channel(tgt_nat, tgt_chan)
     ref_gray = extract_single_channel(ref_nat, ref_chan)
@@ -666,6 +670,7 @@ def radial_profile_all_cells(
     manual_tar_bg: float | None = None,
     manual_ref_bg: float | None = None,
     ratio_ref_epsilon: float = 0.0,
+    bg_region_mask: np.ndarray | None = None,
 ):
     # Preprocess once (skip when both BG and normalization are disabled)
     if not bool(pp_bg_enable) and not bool(pp_norm_enable):
@@ -676,13 +681,13 @@ def radial_profile_all_cells(
             target_img, use_native_scale=True,
             bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
             norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_tar_bg,
+            manual_background=manual_tar_bg, bg_region_mask=bg_region_mask,
         )
         ref_nat = preprocess_for_processing(
             reference_img, use_native_scale=True,
             bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
             norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_ref_bg,
+            manual_background=manual_ref_bg, bg_region_mask=bg_region_mask,
         )
     tgt_gray = extract_single_channel(tgt_nat, tgt_chan)
     ref_gray = extract_single_channel(ref_nat, ref_chan)
