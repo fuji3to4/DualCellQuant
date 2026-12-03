@@ -209,7 +209,14 @@ def mask_mean_stats(img: Image.Image, chan, mask: np.ndarray) -> tuple[float | N
     Returns (mean_in, mean_out); a side with no pixels is None, and a mask whose
     shape does not match the image gives (None, None).
     """
-    ch = extract_single_channel(pil_to_numpy_native(img), chan)
+    return array_mask_mean_stats(pil_to_numpy_native(img), chan, mask)
+
+def array_mask_mean_stats(arr: np.ndarray, chan, mask: np.ndarray) -> tuple[float | None, float | None]:
+    """Mean of `chan` of a 2-D or HxWx3 array inside and outside `mask`.
+
+    Same rules as mask_mean_stats (None for an empty side, (None, None) on shape mismatch).
+    """
+    ch = extract_single_channel(np.asarray(arr), chan)
     m = np.asarray(mask).astype(bool)
     if m.shape != ch.shape[:2]:
         return None, None
@@ -219,13 +226,22 @@ def mask_mean_stats(img: Image.Image, chan, mask: np.ndarray) -> tuple[float | N
     mean_out = float(np.mean(outside)) if outside.size else None
     return mean_in, mean_out
 
+def format_mean_text(mean_in: float | None, mean_out: float | None) -> str:
+    """One-line display text for in/outside means; None renders as n/a."""
+    fmt = lambda v: "n/a" if v is None else f"{v:.6g}"
+    return f"Mean — in mask: {fmt(mean_in)} / outside: {fmt(mean_out)}"
+
+def format_array_mask_mean_stats(arr: np.ndarray | None, chan, mask: np.ndarray | None) -> str:
+    """Display text for array_mask_mean_stats; "" when arr or mask is missing."""
+    if arr is None or mask is None:
+        return ""
+    return format_mean_text(*array_mask_mean_stats(arr, chan, mask))
+
 def format_mask_mean_stats(img: Image.Image | None, chan, mask: np.ndarray | None) -> str:
     """One-line display text for mask_mean_stats; "" when img or mask is missing."""
     if img is None or mask is None:
         return ""
-    mean_in, mean_out = mask_mean_stats(img, chan, mask)
-    fmt = lambda v: "n/a" if v is None else f"{v:.6g}"
-    return f"Mean (raw) — in mask: {fmt(mean_in)} / outside: {fmt(mean_out)}"
+    return format_mean_text(*mask_mean_stats(img, chan, mask))
 
 def extract_single_channel(img: np.ndarray, chan) -> np.ndarray:
     if img.ndim == 2:
