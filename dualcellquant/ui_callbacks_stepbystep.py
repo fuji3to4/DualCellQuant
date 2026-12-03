@@ -17,6 +17,7 @@ import numpy as np
 
 from dualcellquant import *
 import dualcellquant as dcq
+from dualcellquant.core import build_selection_mask, format_mask_mean_stats
 
 
 def create_stepbystep_callbacks(components):
@@ -113,6 +114,13 @@ def create_stepbystep_callbacks(components):
     radial_tgt_on_and_img = components['radial_tgt_on_and_img']
     radial_ref_on_and_img = components['radial_ref_on_and_img']
     radial_ratio_img = components['radial_ratio_img']
+    seg_mean_md = components['seg_mean_md']
+    tgt_mask_mean_md = components['tgt_mask_mean_md']
+    ref_mask_mean_md = components['ref_mask_mean_md']
+    int_tgt_mean_md = components['int_tgt_mean_md']
+    int_ref_mean_md = components['int_ref_mean_md']
+    rad_tgt_mean_md = components['rad_tgt_mean_md']
+    rad_ref_mean_md = components['rad_ref_mean_md']
     radial_quant_df_state = components['radial_quant_df_state']
     
     prof_start = components['prof_start']
@@ -150,12 +158,14 @@ def create_stepbystep_callbacks(components):
             drop_edge_cells=bool(drop_edge), inside_fraction_min=0.98, edge_margin_pct=1.0,
         )
         # no label dropdown to update; just reset caches
-        return ov, seg_tif, mask_viz, masks, None, None, None, None
+        seg_img = tgt_img if str(seg_source) == "target" else ref_img
+        seg_md = format_mask_mean_stats(seg_img, seg_chan, None if masks is None else (np.asarray(masks) > 0))
+        return ov, seg_tif, mask_viz, masks, None, None, None, None, seg_md
     
     run_seg_btn.click(
         fn=_run_seg,
         inputs=[tgt, ref, seg_source, seg_chan, diameter, flow_th, cellprob_th, use_gpu, seg_drop_edge],
-        outputs=[seg_overlay, seg_tiff_file, mask_img, masks_state, prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state],
+        outputs=[seg_overlay, seg_tiff_file, mask_img, masks_state, prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state, seg_mean_md],
     )
 
     # Relabel current masks to previous IDs
@@ -219,12 +229,15 @@ def create_stepbystep_callbacks(components):
             bg_mode=str(bg_mode), bg_dark_pct=float(dark_pct),
             manual_tar_bg=mt, manual_ref_bg=mr, roi_mask=rad_bool, roi_labels=rad_lbl, ratio_ref_epsilon=float(eps),
         )
-        return ov, rad_bool, rad_lbl, tiff_bool, tiff_lbl, q_df, q_csv, q_tar_ov, q_ref_ov, q_tgt_on, q_ref_on, q_ratio, q_df
+        sel = build_selection_mask(masks, tmask, rmask, rad_bool, rad_lbl)
+        t_md = format_mask_mean_stats(tgt_img, tchan, sel)
+        r_md = format_mask_mean_stats(ref_img, rchan, sel)
+        return ov, rad_bool, rad_lbl, tiff_bool, tiff_lbl, q_df, q_csv, q_tar_ov, q_ref_ov, q_tgt_on, q_ref_on, q_ratio, q_df, t_md, r_md
     
     run_rad_btn.click(
         fn=_radial_and_quantify,
         inputs=[tgt, ref, masks_state, rad_in, rad_out, rad_min_obj, tgt_mask_state, ref_mask_state, tgt_chan, ref_chan, px_w, px_h, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps],
-        outputs=[rad_overlay, radial_mask_state, radial_label_state, rad_tiff, rad_lbl_tiff, radial_table, radial_csv, radial_tar_overlay, radial_ref_overlay, radial_tgt_on_and_img, radial_ref_on_and_img, radial_ratio_img, radial_quant_df_state],
+        outputs=[rad_overlay, radial_mask_state, radial_label_state, rad_tiff, rad_lbl_tiff, radial_table, radial_csv, radial_tar_overlay, radial_ref_overlay, radial_tgt_on_and_img, radial_ref_on_and_img, radial_ratio_img, radial_quant_df_state, rad_tgt_mean_md, rad_ref_mean_md],
     )
     
     # Radial profile
@@ -454,12 +467,14 @@ def create_stepbystep_callbacks(components):
     def _apply_masks_both(tgt_img, ref_img, m, t_ch, t_sat, t_mode, t_p, t_mino, r_ch, r_sat, r_mode, r_p, r_mino):
         t_ov, t_tiff_path, t_mask = apply_mask(tgt_img, m, t_ch, t_sat, t_mode, t_p, t_mino, None, "target_mask")
         r_ov, r_tiff_path, r_mask = apply_mask(ref_img, m, r_ch, r_sat, r_mode, r_p, r_mino, None, "reference_mask")
-        return t_ov, t_tiff_path, t_mask, r_ov, r_tiff_path, r_mask
+        t_md = format_mask_mean_stats(tgt_img, t_ch, t_mask)
+        r_md = format_mask_mean_stats(ref_img, r_ch, r_mask)
+        return t_ov, t_tiff_path, t_mask, r_ov, r_tiff_path, r_mask, t_md, r_md
     
     run_tgt_btn.click(
         fn=_apply_masks_both,
         inputs=[tgt, ref, masks_state, tgt_chan, tgt_sat_limit, tgt_mask_mode, tgt_pct, tgt_min_obj, ref_chan, ref_sat_limit, ref_mask_mode, ref_pct, ref_min_obj],
-        outputs=[tgt_overlay, tgt_tiff, tgt_mask_state, ref_overlay, ref_tiff, ref_mask_state],
+        outputs=[tgt_overlay, tgt_tiff, tgt_mask_state, ref_overlay, ref_tiff, ref_mask_state, tgt_mask_mean_md, ref_mask_mean_md],
     )
 
     # Toggle percentile slider visibility
@@ -515,12 +530,15 @@ def create_stepbystep_callbacks(components):
             bg_mode=str(bg_mode), bg_dark_pct=float(dark_pct),
             manual_tar_bg=man_t, manual_ref_bg=man_r, ratio_ref_epsilon=float(eps),
         )
-        return (*res[:8], out_tar_bg, out_ref_bg, res[3])
+        sel = build_selection_mask(ms, tmask, rmask)
+        t_md = format_mask_mean_stats(tgt_img, tchan, sel)
+        r_md = format_mask_mean_stats(ref_img, rchan, sel)
+        return (*res[:8], out_tar_bg, out_ref_bg, res[3], t_md, r_md)
     
     integrate_btn.click(
         fn=_integrate_callback,
         inputs=[tgt, ref, masks_state, tgt_mask_state, ref_mask_state, tgt_chan, ref_chan, px_w, px_h, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps],
-        outputs=[integrate_tar_overlay, integrate_ref_overlay, mask_tiff, table, csv_file, tgt_on_and_img, ref_on_and_img, ratio_img, bak_tar, bak_ref, quant_df_state],
+        outputs=[integrate_tar_overlay, integrate_ref_overlay, mask_tiff, table, csv_file, tgt_on_and_img, ref_on_and_img, ratio_img, bak_tar, bak_ref, quant_df_state, int_tgt_mean_md, int_ref_mean_md],
     )
 
     def _set_label_scale(v: float):
