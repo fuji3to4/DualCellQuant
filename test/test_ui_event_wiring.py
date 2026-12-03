@@ -76,4 +76,25 @@ for key in MEAN_KEYS:
     assert len(writers) == 1, f"{key} is an output of {len(writers)} backend deps, expected 1"
 print("  OK")
 
+print("Test 4: pp_dark_region radio exists, is an input of step 3/4, profile and ROI deps")
+from dualcellquant import DARK_REGION_CHOICES
+rid = by_elem.get('pp_dark_region')
+assert rid is not None, "pp_dark_region not found"
+rprops = comps[rid]['props']
+assert comps[rid].get('type') == 'radio'
+assert [c[0] if isinstance(c, (list, tuple)) else c for c in rprops['choices']] == DARK_REGION_CHOICES
+assert rprops['value'] == "Whole image"
+for elem in ('int_tgt_mean_md', 'rad_tgt_mean_md', 'profile_plot', 'roi_table'):
+    cid = by_elem[elem]
+    ds = [d for d in deps if d.get('backend_fn') and cid in d.get('outputs', [])]
+    if elem == 'profile_plot':
+        dark_pct_id = next(i for i, c in comps.items() if c.get('props', {}).get('label') == 'Dark percentile (%)')
+        # Only the two compute deps (those taking the step-3 BG controls); e.g. the peak-diff dep also redraws the grid.
+        ds = [d for d in ds if dark_pct_id in d.get('inputs', [])]
+        assert len(ds) == 2, f"expected 2 profile compute deps, got {len(ds)}"
+    assert ds, f"no dep writes {elem}"
+    for d in ds:
+        assert rid in d.get('inputs', []), f"pp_dark_region not an input of dep writing {elem}"
+print("  OK")
+
 print("\nAll UI event wiring regression tests passed")
