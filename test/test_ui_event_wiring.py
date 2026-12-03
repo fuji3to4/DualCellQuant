@@ -235,4 +235,45 @@ assert settings_deps >= 5, f"expected >=5 settings deps, found {settings_deps}"
 assert not mismatches, "settings default mismatches:\n  " + "\n  ".join(mismatches)
 print("  OK (%d deps)" % settings_deps)
 
+print("Test 8: step 2 stores saturation masks; steps 2-4 exclude saturated pixels from both means")
+import numpy as np
+from PIL import Image
+def _fn_writing(elem):
+    cid = by_elem[elem]
+    hits = [bf for bf in demo.fns.values() if any(o._id == cid for o in bf.outputs) and bf.fn is not None]
+    assert len(hits) == 1, (elem, len(hits))
+    return hits[0]
+_t = np.full((8, 8, 3), 20, np.uint8); _t[3, 3] = 255
+_r = np.full((8, 8, 3), 40, np.uint8); _r[0, 0] = 255
+_tim, _rim = Image.fromarray(_t), Image.fromarray(_r)
+_cells = np.zeros((8, 8), np.int32); _cells[2:6, 2:6] = 1
+bf2 = _fn_writing('tgt_mask_mean_md')
+out_ids = [o._id for o in bf2.outputs]
+res2 = bf2.fn(_tim, _rim, _cells, "gray", 254, "none", 75.0, 0, "gray", 254, "none", 75.0, 0)
+assert len(res2) == len(bf2.outputs) == 10, (len(res2), len(bf2.outputs))
+t_md2, r_md2, t_sat, r_sat = res2[6], res2[7], res2[8], res2[9]
+assert t_md2.endswith("(saturated excluded: 1 px)"), t_md2
+assert r_md2.endswith("(saturated excluded: 1 px)"), r_md2
+assert t_sat.dtype == bool and int(t_sat.sum()) == 1 and t_sat[3, 3]
+assert r_sat.dtype == bool and int(r_sat.sum()) == 1 and r_sat[0, 0]
+assert all(comps[i].get('type') == 'state' for i in out_ids[8:10])
+t_mask2, r_mask2 = res2[2], res2[5]
+bf3 = _fn_writing('int_tgt_mean_md')
+assert len(bf3.inputs) == 21, len(bf3.inputs)
+assert [i._id for i in bf3.inputs[19:21]] == out_ids[8:10], "step 3 must read the states step 2 writes"
+_common = (_tim, _rim, _cells, t_mask2, r_mask2, "gray", "gray", 1.0, 1.0,
+           False, "dark_subtract", 50, 5.0, False, "min-max", 0.0, 0.0, 1e-6, "Whole image")
+res3 = bf3.fn(*_common, t_sat, r_sat)
+assert res3[-2].endswith("(saturated excluded: 2 px)"), res3[-2]
+assert res3[-1].endswith("(saturated excluded: 2 px)"), res3[-1]
+res3n = bf3.fn(*_common, None, None)
+assert "saturated" not in res3n[-2] and "saturated" not in res3n[-1], res3n[-2]
+# exclusion follows the stored states, not the current slider values
+_other = np.zeros((8, 8), bool); _other[7, 5:8] = True
+res3o = bf3.fn(*_common, _other, None)
+assert res3o[-2].endswith("(saturated excluded: 3 px)"), res3o[-2]
+bf4 = _fn_writing('rad_tgt_mean_md')
+assert [i._id for i in bf4.inputs[-2:]] == out_ids[8:10], "step 4 must read the states step 2 writes"
+print("  OK")
+
 print("\nAll UI event wiring regression tests passed")
