@@ -136,4 +136,30 @@ for d in deps:
 assert checked >= 3, f"expected load(2)+reset(1) arrays, checked {checked}"
 print("  OK (%d arrays)" % checked)
 
+print("Test 6: mode-dependent controls' initial visibility matches their driver's initial value")
+# Gradio fires .change only when a value actually changes, so when the
+# localStorage restore (or Reset) writes the value a control already has,
+# the visibility toggle never runs. The static visible= props must therefore
+# already agree with the toggle rules for each driver's initial value.
+TOGGLES = {'_toggle_pct_vis', '_pp_bg_mode_changed_int', '_pp_bg_mode_changed_q'}
+seen = set()
+for bf in demo.fns.values():
+    name = getattr(bf.fn, '__name__', '')
+    if name not in TOGGLES:
+        continue
+    seen.add(name)
+    assert len(bf.inputs) == 1, name
+    drv = bf.inputs[0]
+    res = bf.fn(drv.value)
+    res = res if isinstance(res, tuple) else (res,)
+    assert len(res) == len(bf.outputs), name
+    for out, upd in zip(bf.outputs, res):
+        want = upd['visible']
+        got = comps[out._id]['props'].get('visible', True)
+        assert got == want, (
+            f"{name}: {out.label!r} initial visible={got} but driver "
+            f"{drv.label!r}={drv.value!r} implies visible={want}")
+assert seen == TOGGLES, f"toggle handlers not found: {TOGGLES - seen}"
+print("  OK")
+
 print("\nAll UI event wiring regression tests passed")
