@@ -203,45 +203,68 @@ def compute_dark_background(img: Image.Image, chan, pct: float, use_native_scale
     except Exception:
         return 0.0
 
-def mask_mean_stats(img: Image.Image, chan, mask: np.ndarray) -> tuple[float | None, float | None]:
+def mask_mean_stats(img: Image.Image, chan, mask: np.ndarray, *, exclude: np.ndarray | None = None) -> tuple[float | None, float | None]:
     """Raw (native-scale, no BG correction) mean of `chan` inside and outside `mask`.
 
     Returns (mean_in, mean_out); a side with no pixels is None, and a mask whose
-    shape does not match the image gives (None, None).
+    shape does not match the image gives (None, None). Pixels in `exclude`
+    (e.g. saturated) count on neither side.
     """
-    return array_mask_mean_stats(pil_to_numpy_native(img), chan, mask)
+    return array_mask_mean_stats(pil_to_numpy_native(img), chan, mask, exclude=exclude)
 
-def array_mask_mean_stats(arr: np.ndarray, chan, mask: np.ndarray) -> tuple[float | None, float | None]:
+def _valid_exclude(exclude: np.ndarray | None, shape) -> np.ndarray | None:
+    """`exclude` as a bool mask if it matches `shape`, else None (ignored)."""
+    if exclude is None:
+        return None
+    ex = np.asarray(exclude).astype(bool)
+    return ex if ex.shape == tuple(shape) else None
+
+def array_mask_mean_stats(arr: np.ndarray, chan, mask: np.ndarray, *, exclude: np.ndarray | None = None) -> tuple[float | None, float | None]:
     """Mean of `chan` of a 2-D or HxWx3 array inside and outside `mask`.
 
-    Same rules as mask_mean_stats (None for an empty side, (None, None) on shape mismatch).
+    Same rules as mask_mean_stats (None for an empty side, (None, None) on shape
+    mismatch). Pixels in `exclude` count on neither side; a wrong-shape `exclude`
+    is ignored.
     """
     ch = extract_single_channel(np.asarray(arr), chan)
     m = np.asarray(mask).astype(bool)
     if m.shape != ch.shape[:2]:
         return None, None
-    inside = ch[m]
-    outside = ch[~m]
+    keep = ~ex if (ex := _valid_exclude(exclude, m.shape)) is not None else np.ones_like(m)
+    inside = ch[m & keep]
+    outside = ch[~m & keep]
     mean_in = float(np.mean(inside)) if inside.size else None
     mean_out = float(np.mean(outside)) if outside.size else None
     return mean_in, mean_out
 
-def format_mean_text(mean_in: float | None, mean_out: float | None) -> str:
-    """One-line display text for in/outside means; None renders as n/a."""
-    fmt = lambda v: "n/a" if v is None else f"{v:.6g}"
-    return f"Mean — in mask: {fmt(mean_in)} / outside: {fmt(mean_out)}"
+def format_mean_text(mean_in: float | None, mean_out: float | None, n_excluded: int = 0) -> str:
+    """One-line display text for in/outside means; None renders as n/a.
 
-def format_array_mask_mean_stats(arr: np.ndarray | None, chan, mask: np.ndarray | None) -> str:
+    A positive `n_excluded` appends " (saturated excluded: N px)".
+    """
+    fmt = lambda v: "n/a" if v is None else f"{v:.6g}"
+    text = f"Mean — in mask: {fmt(mean_in)} / outside: {fmt(mean_out)}"
+    if n_excluded > 0:
+        text += f" (saturated excluded: {n_excluded} px)"
+    return text
+
+def _excluded_count(exclude: np.ndarray | None, mask: np.ndarray) -> int:
+    ex = _valid_exclude(exclude, np.asarray(mask).shape)
+    return int(ex.sum()) if ex is not None else 0
+
+def format_array_mask_mean_stats(arr: np.ndarray | None, chan, mask: np.ndarray | None, *, exclude: np.ndarray | None = None) -> str:
     """Display text for array_mask_mean_stats; "" when arr or mask is missing."""
     if arr is None or mask is None:
         return ""
-    return format_mean_text(*array_mask_mean_stats(arr, chan, mask))
+    stats = array_mask_mean_stats(arr, chan, mask, exclude=exclude)
+    return format_mean_text(*stats, n_excluded=_excluded_count(exclude, mask))
 
-def format_mask_mean_stats(img: Image.Image | None, chan, mask: np.ndarray | None) -> str:
+def format_mask_mean_stats(img: Image.Image | None, chan, mask: np.ndarray | None, *, exclude: np.ndarray | None = None) -> str:
     """One-line display text for mask_mean_stats; "" when img or mask is missing."""
     if img is None or mask is None:
         return ""
-    return format_mean_text(*mask_mean_stats(img, chan, mask))
+    stats = mask_mean_stats(img, chan, mask, exclude=exclude)
+    return format_mean_text(*stats, n_excluded=_excluded_count(exclude, mask))
 
 def extract_single_channel(img: np.ndarray, chan) -> np.ndarray:
     if img.ndim == 2:
@@ -428,10 +451,7 @@ def apply_mask(
     if masks is None:
         raise ValueError("Segmentation masks not provided. Run segmentation first.")
     gray = extract_single_channel(pil_to_numpy(img), measure_channel)
-    orig01 = pil_to_numpy(img)
-    gray_sat = extract_single_channel(orig01, measure_channel)
-    sat_thr01 = _to_float_saturation_limit(img, float(sat_limit))
-    nonsat = gray_sat < sat_thr01
+    nonsat = ~saturation_mask(img, measure_channel, sat_limit)
     mask_total = np.zeros_like(masks, dtype=bool)
     global_mask = None
     if mask_mode in ("global_otsu", "global_percentile"):
@@ -681,6 +701,14 @@ def _normalize_channel(ch: np.ndarray, method: str) -> np.ndarray:
     # default
     mu, sigma = float(np.nanmean(ch)), float(np.nanstd(ch))
     return (ch - mu) / (sigma + eps)
+
+def saturation_mask(img: Image.Image, chan, sat_limit: float) -> np.ndarray:
+    """True where `chan` of `img` is at or above the saturation limit (8-bit scale).
+
+    The rule apply_mask uses to drop saturated pixels from a mask.
+    """
+    gray_sat = extract_single_channel(pil_to_numpy(img), chan)
+    return gray_sat >= _to_float_saturation_limit(img, float(sat_limit))
 
 def _to_float_saturation_limit(img: Image.Image, sat_limit_abs_8bit: float) -> float:
     raw = np.array(img)
