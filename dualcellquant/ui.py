@@ -68,12 +68,38 @@ def build_ui():
     ) as demo:
         gr.HTML(
             '''
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <style>
+                .dcq-link-btn {
+                    display:inline-flex;align-items:center;gap:5px;
+                    padding:3px 10px;border-radius:999px;
+                    border:1px solid var(--border-color-primary, #d0d7de);
+                    background:var(--background-fill-secondary, #f6f8fa);
+                    color:var(--body-text-color, #1f2328) !important;
+                    font-size:0.85rem;font-weight:600;line-height:1;
+                    text-decoration:none !important;
+                    transition:background .15s, border-color .15s, transform .15s;
+                }
+                .dcq-link-btn:hover {
+                    border-color:var(--color-accent, #f97316);
+                    transform:translateY(-1px);
+                }
+                .dcq-link-btn img, .dcq-link-btn svg { width:16px;height:16px;flex:none; }
+                .dark .dcq-link-btn img { filter:invert(1); }
+            </style>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                 <h1 style="margin:0;font-size:2em;line-height:1.2;">🔬 <strong>DualCellQuant</strong></h1>
-                <a href="https://github.com/fuji3to4/DualCellQuant" target="_blank" rel="noopener noreferrer" aria-label="GitHub" style="text-decoration:none;line-height:1;display:inline-flex;align-items:center;">
-                    <img src="https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/github.svg" alt="GitHub" width="20" height="20">
+                <a class="dcq-link-btn" href="https://github.com/fuji3to4/DualCellQuant" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
+                    <img src="https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/github.svg" alt="" aria-hidden="true">
+                    GitHub
                 </a>
-                <a href="https://doi.org/10.1007/s44211-026-00908-y" target="_blank" rel="noopener noreferrer" aria-label="Paper DOI" style="text-decoration:none;line-height:1;font-size:1.1em;display:inline-flex;align-items:center;">📄</a>
+                <a class="dcq-link-btn" href="https://doi.org/10.1007/s44211-026-00908-y" target="_blank" rel="noopener noreferrer" aria-label="Paper (DOI)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <path d="M14 2v6h6"/>
+                        <path d="M8 13h8M8 17h8M8 9h2"/>
+                    </svg>
+                    Paper (DOI)
+                </a>
             </div>
 
             <div style="margin:6px 0 10px 0;line-height:1.6;">
@@ -161,7 +187,9 @@ def build_ui():
                         run_seg_btn = gr.Button("1. Run Cellpose")
                         
                         with gr.Row():
-                            seg_overlay = gr.Image(type="pil", label="Segmentation overlay", width=600)
+                            with gr.Column():
+                                seg_overlay = gr.Image(type="pil", label="Segmentation overlay", width=600)
+                                seg_mean_md = gr.Markdown("", elem_id="seg_mean_md")
                             mask_img = gr.Image(type="pil", label="Segmentation label image", width=600)
                         seg_tiff_file = gr.File(label="Download masks (label TIFF)")
                         with gr.Accordion("Maintain IDs across frames", open=False):
@@ -192,10 +220,12 @@ def build_ui():
                         with gr.Row():
                             with gr.Column():
                                 tgt_overlay = gr.Image(type="pil", label="Target mask overlay", width=600)
+                                tgt_mask_mean_md = gr.Markdown("", elem_id="tgt_mask_mean_md")
                                 tgt_tiff = gr.File(label="Download target mask (TIFF)")
 
                             with gr.Column():
                                 ref_overlay = gr.Image(type="pil", label="Reference mask overlay", width=600)
+                                ref_mask_mean_md = gr.Markdown("", elem_id="ref_mask_mean_md")
                                 ref_tiff = gr.File(label="Download reference mask (TIFF)")
                         gr.Markdown("## 3. Integrate & Quantify")
                         with gr.Accordion("Integrate & Quantify", open=True):
@@ -226,8 +256,12 @@ def build_ui():
                         integrate_btn = gr.Button("3. Integrate & Quantify")
                         
                         with gr.Row():
-                            integrate_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (AND mask)", width=600)
-                            integrate_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (AND mask)", width=600)
+                            with gr.Column():
+                                integrate_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (AND mask)", width=600)
+                                int_tgt_mean_md = gr.Markdown("", elem_id="int_tgt_mean_md")
+                            with gr.Column():
+                                integrate_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (AND mask)", width=600)
+                                int_ref_mean_md = gr.Markdown("", elem_id="int_ref_mean_md")
 
                         mask_tiff = gr.File(label="Download AND mask (TIFF)")
                         table = gr.Dataframe(label="Per-cell intensities & ratios", interactive=False, pinned_columns=1)
@@ -249,8 +283,12 @@ def build_ui():
                         rad_overlay=gr.State()
                         
                         with gr.Row():
-                            radial_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (Radial AND mask)", width=600)
-                            radial_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (Radial AND mask)", width=600)
+                            with gr.Column():
+                                radial_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (Radial AND mask)", width=600)
+                                rad_tgt_mean_md = gr.Markdown("", elem_id="rad_tgt_mean_md")
+                            with gr.Column():
+                                radial_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (Radial AND mask)", width=600)
+                                rad_ref_mean_md = gr.Markdown("", elem_id="rad_ref_mean_md")
                         rad_tiff = gr.File(label="Download radial mask (TIFF)")
                         # rad_lbl_tiff = gr.File(label="Download radial labels (label TIFF)")
                         rad_lbl_tiff=gr.State()
@@ -383,6 +421,9 @@ def build_ui():
                     'seg_source': seg_source, 'seg_chan': seg_chan, 'diameter': diameter,
                     'flow_th': flow_th, 'cellprob_th': cellprob_th, 'use_gpu': use_gpu, 'seg_drop_edge': seg_drop_edge,
                     'run_seg_btn': run_seg_btn, 'seg_overlay': seg_overlay, 'seg_tiff_file': seg_tiff_file,
+                    'seg_mean_md': seg_mean_md, 'tgt_mask_mean_md': tgt_mask_mean_md, 'ref_mask_mean_md': ref_mask_mean_md,
+                    'int_tgt_mean_md': int_tgt_mean_md, 'int_ref_mean_md': int_ref_mean_md,
+                    'rad_tgt_mean_md': rad_tgt_mean_md, 'rad_ref_mean_md': rad_ref_mean_md,
                     'mask_img': mask_img, 'masks_state': masks_state,
                     'prev_label_tiff': prev_label_tiff, 'iou_match_th': iou_match_th, 'relabel_btn': relabel_btn,
                     'prof_cache_df_state': prof_cache_df_state, 'prof_cache_csv_state': prof_cache_csv_state,
