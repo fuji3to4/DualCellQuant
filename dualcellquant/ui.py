@@ -68,12 +68,38 @@ def build_ui():
     ) as demo:
         gr.HTML(
             '''
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <style>
+                .dcq-link-btn {
+                    display:inline-flex;align-items:center;gap:5px;
+                    padding:3px 10px;border-radius:999px;
+                    border:1px solid var(--border-color-primary, #d0d7de);
+                    background:var(--background-fill-secondary, #f6f8fa);
+                    color:var(--body-text-color, #1f2328) !important;
+                    font-size:0.85rem;font-weight:600;line-height:1;
+                    text-decoration:none !important;
+                    transition:background .15s, border-color .15s, transform .15s;
+                }
+                .dcq-link-btn:hover {
+                    border-color:var(--color-accent, #f97316);
+                    transform:translateY(-1px);
+                }
+                .dcq-link-btn img, .dcq-link-btn svg { width:16px;height:16px;flex:none; }
+                .dark .dcq-link-btn img { filter:invert(1); }
+            </style>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                 <h1 style="margin:0;font-size:2em;line-height:1.2;">🔬 <strong>DualCellQuant</strong></h1>
-                <a href="https://github.com/fuji3to4/DualCellQuant" target="_blank" rel="noopener noreferrer" aria-label="GitHub" style="text-decoration:none;line-height:1;display:inline-flex;align-items:center;">
-                    <img src="https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/github.svg" alt="GitHub" width="20" height="20">
+                <a class="dcq-link-btn" href="https://github.com/fuji3to4/DualCellQuant" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
+                    <img src="https://cdn.jsdelivr.net/npm/simple-icons@v11/icons/github.svg" alt="" aria-hidden="true">
+                    GitHub
                 </a>
-                <a href="https://doi.org/10.1007/s44211-026-00908-y" target="_blank" rel="noopener noreferrer" aria-label="Paper DOI" style="text-decoration:none;line-height:1;font-size:1.1em;display:inline-flex;align-items:center;">📄</a>
+                <a class="dcq-link-btn" href="https://doi.org/10.1007/s44211-026-00908-y" target="_blank" rel="noopener noreferrer" aria-label="Paper (DOI)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <path d="M14 2v6h6"/>
+                        <path d="M8 13h8M8 17h8M8 9h2"/>
+                    </svg>
+                    Paper (DOI)
+                </a>
             </div>
 
             <div style="margin:6px 0 10px 0;line-height:1.6;">
