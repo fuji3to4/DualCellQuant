@@ -62,4 +62,18 @@ assert not violations, (
 )
 print("  OK")
 
+print("Test 3: each step 1-4 mean-intensity Markdown is an output of exactly one backend dep")
+MEAN_KEYS = [
+    'seg_mean_md', 'tgt_mask_mean_md', 'ref_mask_mean_md',
+    'int_tgt_mean_md', 'int_ref_mean_md', 'rad_tgt_mean_md', 'rad_ref_mean_md',
+]
+by_elem = {c.get('props', {}).get('elem_id'): cid for cid, c in comps.items()}
+for key in MEAN_KEYS:
+    cid = by_elem.get(key)
+    assert cid is not None, f"Markdown with elem_id={key!r} not found"
+    assert comps[cid].get('type') == 'markdown', f"{key} is not a Markdown component"
+    writers = [d for d in deps if d.get('backend_fn') and cid in d.get('outputs', [])]
+    assert len(writers) == 1, f"{key} is an output of {len(writers)} backend deps, expected 1"
+print("  OK")
+
 print("\nAll UI event wiring regression tests passed")

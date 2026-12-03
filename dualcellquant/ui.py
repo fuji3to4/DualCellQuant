@@ -161,7 +161,9 @@ def build_ui():
                         run_seg_btn = gr.Button("1. Run Cellpose")
                         
                         with gr.Row():
-                            seg_overlay = gr.Image(type="pil", label="Segmentation overlay", width=600)
+                            with gr.Column():
+                                seg_overlay = gr.Image(type="pil", label="Segmentation overlay", width=600)
+                                seg_mean_md = gr.Markdown("", elem_id="seg_mean_md")
                             mask_img = gr.Image(type="pil", label="Segmentation label image", width=600)
                         seg_tiff_file = gr.File(label="Download masks (label TIFF)")
                         with gr.Accordion("Maintain IDs across frames", open=False):
@@ -192,10 +194,12 @@ def build_ui():
                         with gr.Row():
                             with gr.Column():
                                 tgt_overlay = gr.Image(type="pil", label="Target mask overlay", width=600)
+                                tgt_mask_mean_md = gr.Markdown("", elem_id="tgt_mask_mean_md")
                                 tgt_tiff = gr.File(label="Download target mask (TIFF)")
 
                             with gr.Column():
                                 ref_overlay = gr.Image(type="pil", label="Reference mask overlay", width=600)
+                                ref_mask_mean_md = gr.Markdown("", elem_id="ref_mask_mean_md")
                                 ref_tiff = gr.File(label="Download reference mask (TIFF)")
                         gr.Markdown("## 3. Integrate & Quantify")
                         with gr.Accordion("Integrate & Quantify", open=True):
@@ -226,8 +230,12 @@ def build_ui():
                         integrate_btn = gr.Button("3. Integrate & Quantify")
                         
                         with gr.Row():
-                            integrate_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (AND mask)", width=600)
-                            integrate_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (AND mask)", width=600)
+                            with gr.Column():
+                                integrate_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (AND mask)", width=600)
+                                int_tgt_mean_md = gr.Markdown("", elem_id="int_tgt_mean_md")
+                            with gr.Column():
+                                integrate_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (AND mask)", width=600)
+                                int_ref_mean_md = gr.Markdown("", elem_id="int_ref_mean_md")
 
                         mask_tiff = gr.File(label="Download AND mask (TIFF)")
                         table = gr.Dataframe(label="Per-cell intensities & ratios", interactive=False, pinned_columns=1)
@@ -249,8 +257,12 @@ def build_ui():
                         rad_overlay=gr.State()
                         
                         with gr.Row():
-                            radial_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (Radial AND mask)", width=600)
-                            radial_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (Radial AND mask)", width=600)
+                            with gr.Column():
+                                radial_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (Radial AND mask)", width=600)
+                                rad_tgt_mean_md = gr.Markdown("", elem_id="rad_tgt_mean_md")
+                            with gr.Column():
+                                radial_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (Radial AND mask)", width=600)
+                                rad_ref_mean_md = gr.Markdown("", elem_id="rad_ref_mean_md")
                         rad_tiff = gr.File(label="Download radial mask (TIFF)")
                         # rad_lbl_tiff = gr.File(label="Download radial labels (label TIFF)")
                         rad_lbl_tiff=gr.State()
@@ -383,6 +395,9 @@ def build_ui():
                     'seg_source': seg_source, 'seg_chan': seg_chan, 'diameter': diameter,
                     'flow_th': flow_th, 'cellprob_th': cellprob_th, 'use_gpu': use_gpu, 'seg_drop_edge': seg_drop_edge,
                     'run_seg_btn': run_seg_btn, 'seg_overlay': seg_overlay, 'seg_tiff_file': seg_tiff_file,
+                    'seg_mean_md': seg_mean_md, 'tgt_mask_mean_md': tgt_mask_mean_md, 'ref_mask_mean_md': ref_mask_mean_md,
+                    'int_tgt_mean_md': int_tgt_mean_md, 'int_ref_mean_md': int_ref_mean_md,
+                    'rad_tgt_mean_md': rad_tgt_mean_md, 'rad_ref_mean_md': rad_ref_mean_md,
                     'mask_img': mask_img, 'masks_state': masks_state,
                     'prev_label_tiff': prev_label_tiff, 'iou_match_th': iou_match_th, 'relabel_btn': relabel_btn,
                     'prof_cache_df_state': prof_cache_df_state, 'prof_cache_csv_state': prof_cache_csv_state,
