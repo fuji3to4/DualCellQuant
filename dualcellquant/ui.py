@@ -138,6 +138,8 @@ def build_ui():
                 radial_label_state = gr.State()
                 tgt_mask_state = gr.State()
                 ref_mask_state = gr.State()
+                tgt_sat_state = gr.State()  # step-2 saturated-pixel mask (target), excluded from means
+                ref_sat_state = gr.State()  # step-2 saturated-pixel mask (reference)
                 quant_df_state = gr.State()  # Store Step 3 quantification DataFrame (for peak analysis)
                 radial_quant_df_state = gr.State()  # Store radial quantification DataFrame
                 with gr.Row():
@@ -205,15 +207,17 @@ def build_ui():
                                     tgt_chan = gr.Radio(["gray","R","G","B"], value="gray", label="Target channel")
                                     tgt_mask_mode = gr.Dropdown(["none","global_percentile","global_otsu","per_cell_percentile","per_cell_otsu"], value="none", label="Masking mode")
                                     tgt_pct = gr.Slider(0.0, 100.0, value=75.0, step=1.0, label="Percentile (Top p%)", visible=False)
-                                    tgt_sat_limit = gr.Slider(0, 255, value=254, step=1, label="Saturation limit (abs, 8-bit scale)")
                                     tgt_min_obj = gr.Slider(0, 2000, value=50, step=10, label="Remove small objects (px)")
+                                    gr.Markdown("**Outlier exclusion**")
+                                    tgt_sat_limit = gr.Slider(0, 255, value=254, step=1, label="Saturation limit (abs, 8-bit scale)", info="≥ this: excluded from both in-mask and outside means")
                                 with gr.Column():
                                     gr.Markdown("**Reference mask settings**")
                                     ref_chan = gr.Radio(["gray","R","G","B"], value="gray", label="Reference channel")
                                     ref_mask_mode = gr.Dropdown(["none","global_percentile","global_otsu","per_cell_percentile","per_cell_otsu"], value="none", label="Masking mode")
                                     ref_pct = gr.Slider(0.0, 100.0, value=75.0, step=1.0, label="Percentile (Top p%)", visible=False)
-                                    ref_sat_limit = gr.Slider(0, 255, value=254, step=1, label="Saturation limit (abs, 8-bit scale)")
                                     ref_min_obj = gr.Slider(0, 2000, value=50, step=10, label="Remove small objects (px)")
+                                    gr.Markdown("**Outlier exclusion**")
+                                    ref_sat_limit = gr.Slider(0, 255, value=254, step=1, label="Saturation limit (abs, 8-bit scale)", info="≥ this: excluded from both in-mask and outside means")
                         
                         run_tgt_btn = gr.Button("2. Apply Target & Reference masks")
                         
@@ -340,6 +344,7 @@ def build_ui():
                         roi_components = {
                             'tgt': tgt, 'ref': ref, 'masks_state': masks_state,
                             'tgt_mask_state': tgt_mask_state, 'ref_mask_state': ref_mask_state,
+                            'tgt_sat_state': tgt_sat_state, 'ref_sat_state': ref_sat_state,
                             'roi_x0': roi_x0, 'roi_y0': roi_y0, 'roi_x1': roi_x1, 'roi_y1': roi_y1,
                             'roi_tgt_select_img': roi_tgt_select_img, 'roi_ref_select_img': roi_ref_select_img,
                             'roi_pending_corner_state': roi_pending_corner_state,
@@ -436,6 +441,7 @@ def build_ui():
                     'run_tgt_btn': run_tgt_btn, 'tgt_overlay': tgt_overlay, 'tgt_tiff': tgt_tiff,
                     'tgt_mask_state': tgt_mask_state, 'ref_overlay': ref_overlay, 'ref_tiff': ref_tiff,
                     'ref_mask_state': ref_mask_state,
+                    'tgt_sat_state': tgt_sat_state, 'ref_sat_state': ref_sat_state,
                     'pp_bg_enable': pp_bg_enable, 'pp_bg_mode': pp_bg_mode, 'pp_bg_radius': pp_bg_radius,
                     'pp_dark_pct': pp_dark_pct, 'pp_dark_region': pp_dark_region, 'pp_norm_enable': pp_norm_enable, 'pp_norm_method': pp_norm_method,
                     'bak_tar': bak_tar, 'bak_ref': bak_ref, 'ratio_eps': ratio_eps,
