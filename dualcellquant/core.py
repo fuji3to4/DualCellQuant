@@ -415,6 +415,35 @@ def apply_mask(
     tiff_path = save_bool_mask_tiff(mask_total, mask_name)
     return overlay, tiff_path, mask_total
 
+def build_selection_mask(
+    masks: np.ndarray,
+    tgt_mask: np.ndarray,
+    ref_mask: np.ndarray,
+    roi_mask: np.ndarray | None = None,
+    roi_labels: np.ndarray | None = None,
+) -> np.ndarray:
+    """Selection mask used for visualization and measurement in integrate_and_quantify.
+
+    AND of target/reference masks, optionally intersected with an ROI. If roi_labels
+    are given (from radial), the outside-of-cell ring assigned to each cell is included.
+    """
+    and_mask = tgt_mask & ref_mask
+    if roi_mask is not None and roi_labels is not None:
+        selection_mask = np.zeros_like(and_mask, dtype=bool)
+        labels = np.unique(masks); labels = labels[labels > 0]
+        for lab in labels:
+            cell = (masks == lab)
+            # inside: respect AND mask gating within cell and ROI
+            inside = and_mask & cell & roi_mask & (roi_labels == lab)
+            # outside: ROI-labeled region assigned to this cell and outside the cell
+            outside = (roi_mask & (roi_labels == lab) & (~cell))
+            selection_mask |= (inside | outside)
+        return selection_mask
+    if roi_mask is not None:
+        # Without labels, just intersect ROI with AND mask
+        return and_mask & roi_mask
+    return and_mask
+
 def integrate_and_quantify(
     target_img: Image.Image,
     reference_img: Image.Image,
@@ -474,24 +503,7 @@ def integrate_and_quantify(
     ref_gray_nat = extract_single_channel(ref_nat, ref_chan)
     # Base AND mask (inside cells only)
     and_mask = tgt_mask & ref_mask
-    # Build a selection mask for visualization and measurement.
-    # If roi_labels provided (from radial), include outside-of-cell ring per cell label.
-    selection_mask = None
-    if roi_mask is not None and roi_labels is not None:
-        selection_mask = np.zeros_like(and_mask, dtype=bool)
-        labels = np.unique(masks); labels = labels[labels > 0]
-        for lab in labels:
-            cell = (masks == lab)
-            # inside: respect AND mask gating within cell and ROI
-            inside = and_mask & cell & roi_mask & (roi_labels == lab)
-            # outside: ROI-labeled region assigned to this cell and outside the cell
-            outside = (roi_mask & (roi_labels == lab) & (~cell))
-            selection_mask |= (inside | outside)
-    elif roi_mask is not None:
-        # Without labels, just intersect ROI with AND mask
-        selection_mask = and_mask & roi_mask
-    else:
-        selection_mask = and_mask
+    selection_mask = build_selection_mask(masks, tgt_mask, ref_mask, roi_mask, roi_labels)
     labels = np.unique(masks); labels = labels[labels > 0]
     try:
         px_area_um2 = float(pixel_width_um) * float(pixel_height_um)
