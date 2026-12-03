@@ -571,6 +571,7 @@ def build_ui():
                                 60.0, 120.0, 'global_max', 5, 2, 0.001,
                                 1e-6,
                                 {float(LABEL_SCALE)},
+                                'Whole image',
                             ];
                         }}
                     }}

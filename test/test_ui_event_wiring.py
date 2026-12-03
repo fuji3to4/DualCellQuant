@@ -97,4 +97,43 @@ for elem in ('int_tgt_mean_md', 'rad_tgt_mean_md', 'profile_plot', 'roi_table'):
         assert rid in d.get('inputs', []), f"pp_dark_region not an input of dep writing {elem}"
 print("  OK")
 
+print("Test 5: step-by-step settings load/reset JS return arrays match their outputs count")
+import re
+rid_ = by_elem['pp_dark_region']
+def _top_level_items(js, start):
+    depth = 0; items = 0; has = False; i = start
+    while i < len(js):
+        ch = js[i]
+        if js.startswith('//', i):
+            i = js.index(chr(10), i); continue
+        if ch in "'\"":
+            j = js.index(ch, i + 1); i = j + 1; has = True; continue
+        if ch in '[({':
+            depth += 1
+            if depth > 1: has = True
+        elif ch in '])}':
+            depth -= 1
+            if depth == 0:
+                return items + (1 if has else 0)
+        elif ch == ',' and depth == 1:
+            items += 1; has = False
+        elif not ch.isspace() and depth >= 1:
+            has = True
+        i += 1
+    raise AssertionError("unterminated array")
+checked = 0
+for d in deps:
+    if d.get('backend_fn') or rid_ not in d.get('outputs', []) or len(d['outputs']) < 20:
+        continue
+    js = d['js']
+    n_out = len(d['outputs'])
+    arrays = [m.end() - 1 for m in re.finditer(r'return\s*\[', js)]
+    assert arrays, "no return array found"
+    for a in arrays:
+        n = _top_level_items(js, a)
+        assert n == n_out, f"dep {d.get('id')}: JS array has {n} items but {n_out} outputs"
+        checked += 1
+assert checked >= 3, f"expected load(2)+reset(1) arrays, checked {checked}"
+print("  OK (%d arrays)" % checked)
+
 print("\nAll UI event wiring regression tests passed")
