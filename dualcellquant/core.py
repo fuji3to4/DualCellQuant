@@ -178,6 +178,30 @@ def compute_dark_background(img: Image.Image, chan, pct: float, use_native_scale
     except Exception:
         return 0.0
 
+def mask_mean_stats(img: Image.Image, chan, mask: np.ndarray) -> tuple[float | None, float | None]:
+    """Raw (native-scale, no BG correction) mean of `chan` inside and outside `mask`.
+
+    Returns (mean_in, mean_out); a side with no pixels is None, and a mask whose
+    shape does not match the image gives (None, None).
+    """
+    ch = extract_single_channel(pil_to_numpy_native(img), chan)
+    m = np.asarray(mask).astype(bool)
+    if m.shape != ch.shape[:2]:
+        return None, None
+    inside = ch[m]
+    outside = ch[~m]
+    mean_in = float(np.mean(inside)) if inside.size else None
+    mean_out = float(np.mean(outside)) if outside.size else None
+    return mean_in, mean_out
+
+def format_mask_mean_stats(img: Image.Image | None, chan, mask: np.ndarray | None) -> str:
+    """One-line display text for mask_mean_stats; "" when img or mask is missing."""
+    if img is None or mask is None:
+        return ""
+    mean_in, mean_out = mask_mean_stats(img, chan, mask)
+    fmt = lambda v: "n/a" if v is None else f"{v:.6g}"
+    return f"Mean (raw) — in mask: {fmt(mean_in)} / outside: {fmt(mean_out)}"
+
 def extract_single_channel(img: np.ndarray, chan) -> np.ndarray:
     if img.ndim == 2:
         return img.astype(np.float32, copy=False)
