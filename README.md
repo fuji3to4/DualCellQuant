@@ -130,7 +130,9 @@ Outputs: label mask TIFF, mask TIFF, table CSV, image overlay previews.
 - Segmentation params
   - Segment on: target/reference
   - Segmentation channel: 0 (gray/RGB→gray), 1 (R), 2 (G), 3 (B)
-  - Diameter (px, 0=auto), Flow threshold, Cellprob threshold, Use GPU
+  - Diameter (px, 0=no rescale, max 1000), Flow threshold, Cellprob threshold, Use GPU
+    - Cellpose rescales the image so cells appear ~30 px wide (`rescale = 30 / diameter`). 0 means no rescaling: Cellpose v4 has no automatic size estimation.
+    - For zoomed-in images where a cell fills much of the field, enter the approximate cell diameter in px (e.g. ~300 for cells spanning a 512 px image).
 - Radial mask (optional)
   - Radial inner % (0=center), Radial outer % (100=boundary, >100 expands outward)
   - Remove small objects (px)
