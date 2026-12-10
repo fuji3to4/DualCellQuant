@@ -180,7 +180,7 @@ def build_ui():
                         with gr.Accordion("Segmentation params", open=True):
                             seg_source = gr.Radio(["target","reference"], value="target", label="Segment on")
                             seg_chan = gr.Radio(["gray","R","G","B"], value="gray", label="Segmentation channel")
-                            diameter = gr.Slider(0, 200, value=0, step=1, label="Diameter (px, 0=auto)")
+                            diameter = gr.Slider(0, 1000, value=0, step=1, label="Diameter (px, 0=no rescale)")
                             flow_th = gr.Slider(0.0, 1.5, value=0.4, step=0.05, label="Flow threshold")
                             cellprob_th = gr.Slider(-6.0, 6.0, value=0.0, step=0.1, label="Cellprob threshold")
                             use_gpu = gr.Checkbox(value=True, label="Use GPU if available")
@@ -706,7 +706,7 @@ def build_ui():
                         with gr.Accordion("1. Segmentation settings", open=False):
                             seg_source_q = gr.Radio(["target", "reference"], value="target", label="Segment on")
                             seg_chan_q = gr.Radio(["gray", "R", "G", "B"], value="gray", label="Channel")
-                            diameter_q = gr.Slider(0, 200, value=0, step=1, label="Diameter (0=auto)")
+                            diameter_q = gr.Slider(0, 1000, value=0, step=1, label="Diameter (px, 0=no rescale)")
                             flow_th_q = gr.Slider(0.0, 1.5, value=0.4, step=0.05, label="Flow threshold")
                             cellprob_th_q = gr.Slider(-6.0, 6.0, value=0.0, step=0.1, label="Cellprob threshold")
                             use_gpu_q = gr.Checkbox(value=True, label="Use GPU")

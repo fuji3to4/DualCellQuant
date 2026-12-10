@@ -104,7 +104,7 @@ def build_ui():
             with gr.Column():
                 inp = gr.Image(type="pil", label="Microscopy image", sources=["upload", "clipboard"], image_mode="RGB")
                 chan1 = gr.Radio(choices=[0,1,2,3], value=0, label="Channel to segment")
-                diameter = gr.Slider(0, 200, value=0, step=1, label="Diameter (px, 0=auto)")
+                diameter = gr.Slider(0, 1000, value=0, step=1, label="Diameter (px, 0=no rescale)")
                 flow_th = gr.Slider(0.0, 1.5, value=0.4, step=0.05, label="Flow threshold")
                 cellprob_th = gr.Slider(-6.0, 6.0, value=0.0, step=0.1, label="Cellprob threshold")
                 use_gpu = gr.Checkbox(value=False, label="Use GPU if available")
