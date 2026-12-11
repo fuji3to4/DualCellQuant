@@ -272,7 +272,7 @@ def build_ui():
                                 int_ref_mean_md = gr.Markdown("", elem_id="int_ref_mean_md")
 
                         mask_tiff = gr.File(label="Download AND mask (TIFF)")
-                        table = gr.Dataframe(label="Per-cell intensities & ratios", interactive=False, pinned_columns=1)
+                        table = gr.Dataframe(label="Per-cell quantification", interactive=False, pinned_columns=1)
                         csv_file = gr.File(label="Download CSV")
                         with gr.Row():
                             tgt_on_and_img = gr.Image(type="pil", label="Target on AND mask", width=600)
@@ -300,7 +300,7 @@ def build_ui():
                         rad_tiff = gr.File(label="Download radial mask (TIFF)")
                         # rad_lbl_tiff = gr.File(label="Download radial labels (label TIFF)")
                         rad_lbl_tiff=gr.State()
-                        radial_table = gr.Dataframe(label="Radial per-cell intensities & ratios", interactive=False, pinned_columns=1)
+                        radial_table = gr.Dataframe(label="Radial per-cell quantification", interactive=False, pinned_columns=1)
                         radial_csv = gr.File(label="Download radial CSV")
 
                         with gr.Row():
@@ -336,7 +336,7 @@ def build_ui():
                                 roi_tar_overlay = gr.Image(type="pil", label="Target overlay (ROI ∩ Radial AND mask)", width=600)
                                 roi_ref_overlay = gr.Image(type="pil", label="Reference overlay (ROI ∩ Radial AND mask)", width=600)
                             roi_tiff = gr.File(label="Download ROI mask (TIFF)")
-                            roi_table = gr.Dataframe(label="ROI per-cell intensities & ratios", interactive=False, pinned_columns=1, elem_id="roi_table")
+                            roi_table = gr.Dataframe(label="ROI per-cell quantification", interactive=False, pinned_columns=1, elem_id="roi_table")
                             roi_csv = gr.File(label="Download ROI CSV")
                             with gr.Row():
                                 roi_tgt_on_and_img = gr.Image(type="pil", label="Target on ROI mask", width=600)
