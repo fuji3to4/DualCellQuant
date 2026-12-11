@@ -21,6 +21,13 @@ from dualcellquant.core import (
     build_selection_mask, format_mask_mean_stats, format_array_mask_mean_stats, saturation_mask, saturation_union,
     preprocess_for_processing, dark_region_mask,
 )
+from dualcellquant.mode import effective_reference
+
+
+def _require_ref_mask(ref_img, ref_mask):
+    """Dual needs a Reference mask from Step 2; report it like other missing steps."""
+    if ref_img is not None and ref_mask is None:
+        raise ValueError("Run previous steps first.")
 
 
 def create_stepbystep_callbacks(components):
@@ -34,6 +41,7 @@ def create_stepbystep_callbacks(components):
     # Extract components
     tgt = components['tgt']
     ref = components['ref']
+    mode = components['mode']
     seg_source = components['seg_source']
     seg_chan = components['seg_chan']
     diameter = components['diameter']
@@ -157,20 +165,21 @@ def create_stepbystep_callbacks(components):
     # ==================== Callback Functions ====================
     
     # Segmentation
-    def _run_seg(tgt_img, ref_img, seg_source, seg_chan, diameter, flow_th, cellprob_th, use_gpu, drop_edge):
+    def _run_seg(tgt_img, ref_img, seg_source, seg_chan, diameter, flow_th, cellprob_th, use_gpu, drop_edge, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         # Align behavior with Quick tab: allow mild border contact but drop largely truncated cells
         ov, seg_tif, mask_viz, masks = run_segmentation(
             tgt_img, ref_img, seg_source, seg_chan, diameter, flow_th, cellprob_th, use_gpu,
             drop_edge_cells=bool(drop_edge), inside_fraction_min=0.98, edge_margin_pct=1.0,
         )
         # no label dropdown to update; just reset caches
-        seg_img = tgt_img if str(seg_source) == "target" else ref_img
+        seg_img = tgt_img if (ref_img is None or str(seg_source) == "target") else ref_img
         seg_md = format_mask_mean_stats(seg_img, seg_chan, None if masks is None else (np.asarray(masks) > 0))
         return ov, seg_tif, mask_viz, masks, None, None, None, None, seg_md
     
     run_seg_btn.click(
         fn=_run_seg,
-        inputs=[tgt, ref, seg_source, seg_chan, diameter, flow_th, cellprob_th, use_gpu, seg_drop_edge],
+        inputs=[tgt, ref, seg_source, seg_chan, diameter, flow_th, cellprob_th, use_gpu, seg_drop_edge, mode],
         outputs=[seg_overlay, seg_tiff_file, mask_img, masks_state, prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state, seg_mean_md],
     )
 
@@ -190,7 +199,8 @@ def create_stepbystep_callbacks(components):
                 return it
         return None
 
-    def _relabel_cb(tgt_img, ref_img, seg_src, seg_ch, prev_file, curr_masks, iou_th):
+    def _relabel_cb(tgt_img, ref_img, seg_src, seg_ch, prev_file, curr_masks, iou_th, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         try:
             import PIL.Image as _PIL
             if curr_masks is None:
@@ -206,7 +216,7 @@ def create_stepbystep_callbacks(components):
             if prev_arr.shape != curr.shape:
                 return gr.update(), gr.update(), gr.update(), None, None, None, None, None
             rel, df_map, _ = relabel_to_previous(prev_arr, curr, iou_threshold=float(iou_th))
-            seg_arr = pil_to_numpy(tgt_img) if str(seg_src) == 'target' else pil_to_numpy(ref_img)
+            seg_arr = pil_to_numpy(tgt_img) if (ref_img is None or str(seg_src) == 'target') else pil_to_numpy(ref_img)
             seg_gray = extract_single_channel(seg_arr, seg_ch)
             ov = colorize_overlay(seg_gray, rel, None)
             ov = annotate_ids(ov, rel)
@@ -219,12 +229,16 @@ def create_stepbystep_callbacks(components):
     if relabel_btn is not None:
         relabel_btn.click(
             fn=_relabel_cb,
-            inputs=[tgt, ref, seg_source, seg_chan, prev_label_tiff, masks_state, iou_match_th],
+            inputs=[tgt, ref, seg_source, seg_chan, prev_label_tiff, masks_state, iou_match_th, mode],
             outputs=[seg_overlay, seg_tiff_file, mask_img, masks_state, prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state],
         )
     
     # Radial mask
-    def _radial_and_quantify(tgt_img, ref_img, masks, rin, rout, mino, tmask, rmask, tchan, rchan, pw, ph, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None):
+    def _radial_and_quantify(tgt_img, ref_img, masks, rin, rout, mino, tmask, rmask, tchan, rchan, pw, ph, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None, mode=None):
+        ref_img = effective_reference(mode, ref_img)
+        if ref_img is None:
+            rmask = r_sat = None  # ignore Step-2 Reference state left from a Dual run
+        _require_ref_mask(ref_img, rmask)
         ov, rad_bool, rad_lbl, tiff_bool, tiff_lbl = radial_mask(masks, rin, rout, mino)
         bgm = str(bg_mode)
         mt = float(man_t) if (bg_en and bgm == "manual") else None
@@ -241,17 +255,18 @@ def create_stepbystep_callbacks(components):
         sel = build_selection_mask(masks, tmask, rmask, rad_bool, rad_lbl, exclude_mask=ex)
         _pp = dict(use_native_scale=True, bg_enable=bool(bg_en), bg_radius=int(bg_r), bg_mode=str(bg_mode), bg_dark_pct=float(dark_pct), norm_enable=bool(nm_en), norm_method=nm_m, bg_region_mask=reg)
         t_md = format_array_mask_mean_stats(preprocess_for_processing(tgt_img, manual_background=mt, **_pp), tchan, sel, exclude=ex)
-        r_md = format_array_mask_mean_stats(preprocess_for_processing(ref_img, manual_background=mr, **_pp), rchan, sel, exclude=ex)
+        r_md = "" if ref_img is None else format_array_mask_mean_stats(preprocess_for_processing(ref_img, manual_background=mr, **_pp), rchan, sel, exclude=ex)
         return ov, rad_bool, rad_lbl, tiff_bool, tiff_lbl, q_df, q_csv, q_tar_ov, q_ref_ov, q_tgt_on, q_ref_on, q_ratio, q_df, t_md, r_md
     
     run_rad_btn.click(
         fn=_radial_and_quantify,
-        inputs=[tgt, ref, masks_state, rad_in, rad_out, rad_min_obj, tgt_mask_state, ref_mask_state, tgt_chan, ref_chan, px_w, px_h, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps, pp_dark_region, tgt_sat_state, ref_sat_state],
+        inputs=[tgt, ref, masks_state, rad_in, rad_out, rad_min_obj, tgt_mask_state, ref_mask_state, tgt_chan, ref_chan, px_w, px_h, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps, pp_dark_region, tgt_sat_state, ref_sat_state, mode],
         outputs=[rad_overlay, radial_mask_state, radial_label_state, rad_tiff, rad_lbl_tiff, radial_table, radial_csv, radial_tar_overlay, radial_ref_overlay, radial_tgt_on_and_img, radial_ref_on_and_img, radial_ratio_img, radial_quant_df_state, rad_tgt_mean_md, rad_ref_mean_md],
     )
     
     # Radial profile
-    def _radial_profile_cb(tgt_img, ref_img, masks, tchan, rchan, s, e, wsize, wstep, smoothing, show_err, show_ratio, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, sg_w, sg_p, dark_region):
+    def _radial_profile_cb(tgt_img, ref_img, masks, tchan, rchan, s, e, wsize, wstep, smoothing, show_err, show_ratio, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, sg_w, sg_p, dark_region, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         bgm = str(bg_mode)
         mt = float(man_t) if (bg_en and bgm == "manual") else None
         mr = float(man_r) if (bg_en and bgm == "manual") else None
@@ -300,13 +315,14 @@ def create_stepbystep_callbacks(components):
             man_t=float(mt) if mt is not None else None, man_r=float(mr) if mr is not None else None,
             ratio_eps=float(eps), dark_region=str(dark_region),
             mask_shape=mshape, lab_count=lab_count, lab_max=lab_max,
+            mode=str(mode),
         )
         # No SG table yet on initial compute; return RAW table and empty SG table
         return df_all, csv_all, None, None, grid_img, df_all, csv_all, grid_img, params
     
     run_prof_btn.click(
         fn=_radial_profile_cb,
-        inputs=[tgt, ref, masks_state, tgt_chan, ref_chan, prof_start, prof_end, prof_window_size, prof_window_step, prof_smoothing, prof_show_err, profile_show_ratio, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps, components['sg_window'], components['sg_poly'], pp_dark_region],
+        inputs=[tgt, ref, masks_state, tgt_chan, ref_chan, prof_start, prof_end, prof_window_size, prof_window_step, prof_smoothing, prof_show_err, profile_show_ratio, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps, components['sg_window'], components['sg_poly'], pp_dark_region, mode],
         outputs=[profile_table_raw, profile_csv, profile_table_sg, profile_csv_sg, profile_plot, prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state],
     )
     
@@ -317,7 +333,8 @@ def create_stepbystep_callbacks(components):
         except Exception:
             return False
 
-    def _radial_profile_single_or_all_cb(tgt_img, ref_img, masks, tchan, rchan, s, e, wsize, wstep, smoothing, show_err, show_ratio, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, sg_w, sg_p, cache_df, cache_csv, cache_plot, cache_params, peak_df, dark_region):
+    def _radial_profile_single_or_all_cb(tgt_img, ref_img, masks, tchan, rchan, s, e, wsize, wstep, smoothing, show_err, show_ratio, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, sg_w, sg_p, cache_df, cache_csv, cache_plot, cache_params, peak_df, dark_region, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         bgm = str(bg_mode)
         mt = float(man_t) if (bg_en and bgm == "manual") else None
         mr = float(man_r) if (bg_en and bgm == "manual") else None
@@ -339,6 +356,7 @@ def create_stepbystep_callbacks(components):
             man_t=float(mt) if mt is not None else None, man_r=float(mr) if mr is not None else None,
             ratio_eps=float(eps), dark_region=str(dark_region),
             mask_shape=mshape, lab_count=lab_count, lab_max=lab_max,
+            mode=str(mode),
         )
 
         # If cached and params identical, rebuild grid and SG table from cache
@@ -380,7 +398,7 @@ def create_stepbystep_callbacks(components):
     
     run_prof_single_btn.click(
         fn=_radial_profile_single_or_all_cb,
-        inputs=[tgt, ref, masks_state, tgt_chan, ref_chan, prof_start, prof_end, prof_window_size, prof_window_step, prof_smoothing, prof_show_err, profile_show_ratio, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps, components['sg_window'], components['sg_poly'], prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state, peak_diff_state, pp_dark_region],
+        inputs=[tgt, ref, masks_state, tgt_chan, ref_chan, prof_start, prof_end, prof_window_size, prof_window_step, prof_smoothing, prof_show_err, profile_show_ratio, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps, components['sg_window'], components['sg_poly'], prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state, peak_diff_state, pp_dark_region, mode],
         outputs=[profile_table_raw, profile_csv, profile_table_sg, profile_csv_sg, profile_plot, prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state],
     )
 
@@ -418,10 +436,10 @@ def create_stepbystep_callbacks(components):
                         return _sg(af, window_length=w, polyorder=p, mode='interp')
                     except Exception:
                         return a
-                g['mean_target'] = _smooth_arr(g['mean_target'].to_numpy(dtype=float))
-                g['mean_reference'] = _smooth_arr(g['mean_reference'].to_numpy(dtype=float))
-                if 'mean_ratio_T_over_R' in g.columns:
-                    g['mean_ratio_T_over_R'] = _smooth_arr(g['mean_ratio_T_over_R'].to_numpy(dtype=float))
+                # Single-mode profiles have no reference/ratio columns
+                for col in ('mean_target', 'mean_reference', 'mean_ratio_T_over_R'):
+                    if col in g.columns:
+                        g[col] = _smooth_arr(g[col].to_numpy(dtype=float))
                 return g
             # Avoid FutureWarning from pandas GroupBy.apply including grouping columns
             parts = []
@@ -479,9 +497,13 @@ def create_stepbystep_callbacks(components):
     )
     
     # Apply masks
-    def _apply_masks_both(tgt_img, ref_img, m, t_ch, t_sat, t_mode, t_p, t_mino, r_ch, r_sat, r_mode, r_p, r_mino):
+    def _apply_masks_both(tgt_img, ref_img, m, t_ch, t_sat, t_mode, t_p, t_mino, r_ch, r_sat, r_mode, r_p, r_mino, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         t_ov, t_tiff_path, t_mask = apply_mask(tgt_img, m, t_ch, t_sat, t_mode, t_p, t_mino, None, "target_mask")
-        r_ov, r_tiff_path, r_mask = apply_mask(ref_img, m, r_ch, r_sat, r_mode, r_p, r_mino, None, "reference_mask")
+        if ref_img is None:  # Single mode: no Reference mask
+            r_ov = r_tiff_path = r_mask = None
+        else:
+            r_ov, r_tiff_path, r_mask = apply_mask(ref_img, m, r_ch, r_sat, r_mode, r_p, r_mino, None, "reference_mask")
         t_sat_mask = None if tgt_img is None else saturation_mask(tgt_img, t_ch, t_sat)
         r_sat_mask = None if ref_img is None else saturation_mask(ref_img, r_ch, r_sat)
         t_md = format_mask_mean_stats(tgt_img, t_ch, t_mask, exclude=t_sat_mask)
@@ -490,7 +512,7 @@ def create_stepbystep_callbacks(components):
     
     run_tgt_btn.click(
         fn=_apply_masks_both,
-        inputs=[tgt, ref, masks_state, tgt_chan, tgt_sat_limit, tgt_mask_mode, tgt_pct, tgt_min_obj, ref_chan, ref_sat_limit, ref_mask_mode, ref_pct, ref_min_obj],
+        inputs=[tgt, ref, masks_state, tgt_chan, tgt_sat_limit, tgt_mask_mode, tgt_pct, tgt_min_obj, ref_chan, ref_sat_limit, ref_mask_mode, ref_pct, ref_min_obj, mode],
         outputs=[tgt_overlay, tgt_tiff, tgt_mask_state, ref_overlay, ref_tiff, ref_mask_state, tgt_mask_mean_md, ref_mask_mean_md, tgt_sat_state, ref_sat_state],
     )
 
@@ -526,7 +548,11 @@ def create_stepbystep_callbacks(components):
         outputs=[pp_bg_radius, pp_dark_pct, bak_tar, bak_ref, pp_dark_region],
     )
     
-    def _integrate_callback(tgt_img, ref_img, ms, tmask, rmask, tchan, rchan, pw, ph, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None):
+    def _integrate_callback(tgt_img, ref_img, ms, tmask, rmask, tchan, rchan, pw, ph, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None, mode=None):
+        ref_img = effective_reference(mode, ref_img)
+        if ref_img is None:
+            rmask = r_sat = None  # ignore Step-2 Reference state left from a Dual run
+        _require_ref_mask(ref_img, rmask)
         bg_mode_s = str(bg_mode)
         out_tar_bg = man_t
         out_ref_bg = man_r
@@ -536,10 +562,11 @@ def create_stepbystep_callbacks(components):
                 out_tar_bg = compute_dark_background(tgt_img, tchan, float(dark_pct), use_native_scale=True, bg_region_mask=reg)
             except Exception:
                 out_tar_bg = man_t
-            try:
-                out_ref_bg = compute_dark_background(ref_img, rchan, float(dark_pct), use_native_scale=True, bg_region_mask=reg)
-            except Exception:
-                out_ref_bg = man_r
+            if ref_img is not None:
+                try:
+                    out_ref_bg = compute_dark_background(ref_img, rchan, float(dark_pct), use_native_scale=True, bg_region_mask=reg)
+                except Exception:
+                    out_ref_bg = man_r
         man_t = float(out_tar_bg) if (bg_en and bg_mode_s == "manual") else None
         man_r = float(out_ref_bg) if (bg_en and bg_mode_s == "manual") else None
         res = integrate_and_quantify(
@@ -554,12 +581,12 @@ def create_stepbystep_callbacks(components):
         ex = saturation_union(t_sat, r_sat)
         _pp = dict(use_native_scale=True, bg_enable=bool(bg_en), bg_radius=int(bg_r), bg_mode=str(bg_mode), bg_dark_pct=float(dark_pct), norm_enable=bool(nm_en), norm_method=nm_m, bg_region_mask=reg)
         t_md = format_array_mask_mean_stats(preprocess_for_processing(tgt_img, manual_background=man_t, **_pp), tchan, sel, exclude=ex)
-        r_md = format_array_mask_mean_stats(preprocess_for_processing(ref_img, manual_background=man_r, **_pp), rchan, sel, exclude=ex)
+        r_md = "" if ref_img is None else format_array_mask_mean_stats(preprocess_for_processing(ref_img, manual_background=man_r, **_pp), rchan, sel, exclude=ex)
         return (*res[:8], out_tar_bg, out_ref_bg, res[3], t_md, r_md)
     
     integrate_btn.click(
         fn=_integrate_callback,
-        inputs=[tgt, ref, masks_state, tgt_mask_state, ref_mask_state, tgt_chan, ref_chan, px_w, px_h, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps, pp_dark_region, tgt_sat_state, ref_sat_state],
+        inputs=[tgt, ref, masks_state, tgt_mask_state, ref_mask_state, tgt_chan, ref_chan, px_w, px_h, pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method, bak_tar, bak_ref, ratio_eps, pp_dark_region, tgt_sat_state, ref_sat_state, mode],
         outputs=[integrate_tar_overlay, integrate_ref_overlay, mask_tiff, table, csv_file, tgt_on_and_img, ref_on_and_img, ratio_img, bak_tar, bak_ref, quant_df_state, int_tgt_mean_md, int_ref_mean_md],
     )
 

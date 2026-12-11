@@ -259,7 +259,7 @@ assert r_sat.dtype == bool and int(r_sat.sum()) == 1 and r_sat[0, 0]
 assert all(comps[i].get('type') == 'state' for i in out_ids[8:10])
 t_mask2, r_mask2 = res2[2], res2[5]
 bf3 = _fn_writing('int_tgt_mean_md')
-assert len(bf3.inputs) == 21, len(bf3.inputs)
+assert len(bf3.inputs) == 22, len(bf3.inputs)  # ..., t_sat, r_sat, mode
 assert [i._id for i in bf3.inputs[19:21]] == out_ids[8:10], "step 3 must read the states step 2 writes"
 _common = (_tim, _rim, _cells, t_mask2, r_mask2, "gray", "gray", 1.0, 1.0,
            False, "dark_subtract", 50, 5.0, False, "min-max", 0.0, 0.0, 1e-6, "Whole image")
@@ -273,14 +273,14 @@ _other = np.zeros((8, 8), bool); _other[7, 5:8] = True
 res3o = bf3.fn(*_common, _other, None)
 assert res3o[-2].endswith("(saturated excluded: 3 px)"), res3o[-2]
 bf4 = _fn_writing('rad_tgt_mean_md')
-assert [i._id for i in bf4.inputs[-2:]] == out_ids[8:10], "step 4 must read the states step 2 writes"
+assert [i._id for i in bf4.inputs[-3:-1]] == out_ids[8:10], "step 4 must read the states step 2 writes"
 print("  OK")
 
 print("Test 9: ROI reads step-2 mask/saturation states; step-4 and ROI tables drop saturated ring pixels")
 bf_roi = _fn_writing('roi_table')
 roi_ids = [i._id for i in bf_roi.inputs]
 assert out_ids[2] in roi_ids and out_ids[5] in roi_ids, "ROI must read the mask states step 2 writes"
-assert roi_ids[-2:] == out_ids[8:10], "ROI must read the saturation states step 2 writes"
+assert roi_ids[-3:-1] == out_ids[8:10], "ROI must read the saturation states step 2 writes"
 # ring pixel saturated in the reference only (outside the cell, inside the radial band)
 _r9 = np.full((8, 8, 3), 40, np.uint8); _r9[1, 1] = 255
 _rim9 = Image.fromarray(_r9)

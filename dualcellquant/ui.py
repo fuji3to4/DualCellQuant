@@ -17,6 +17,7 @@ from dualcellquant import *
 from dualcellquant.ui_callbacks_stepbystep import create_stepbystep_callbacks
 from dualcellquant.ui_callbacks_radialprofile import create_radialprofile_callbacks
 from dualcellquant.ui_callbacks_roi import create_roi_callbacks
+from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE
 import dualcellquant as dcq
 
 # localStorage key for settings persistence
@@ -129,6 +130,8 @@ def build_ui():
         prof_cache_plot_state = gr.State()
         prof_cache_params_state = gr.State()
         peak_diff_state = gr.State()
+
+        mode = gr.Radio(MODE_CHOICES, value=DEFAULT_MODE, label="Mode", elem_id="mode_radio")
         
         with gr.Tabs() as tabs:
             # ==================== Tab 1: Step-by-Step (Steps 1-4) ====================
@@ -342,7 +345,7 @@ def build_ui():
                             roi_quant_df_state = gr.State()
 
                         roi_components = {
-                            'tgt': tgt, 'ref': ref, 'masks_state': masks_state,
+                            'tgt': tgt, 'ref': ref, 'mode': mode, 'masks_state': masks_state,
                             'tgt_mask_state': tgt_mask_state, 'ref_mask_state': ref_mask_state,
                             'tgt_sat_state': tgt_sat_state, 'ref_sat_state': ref_sat_state,
                             'roi_x0': roi_x0, 'roi_y0': roi_y0, 'roi_x1': roi_x1, 'roi_y1': roi_y1,
@@ -423,7 +426,7 @@ def build_ui():
 
                 # ==================== Wire up Step-by-Step callbacks ====================
                 stepbystep_components = {
-                    'tgt': tgt, 'ref': ref,
+                    'tgt': tgt, 'ref': ref, 'mode': mode,
                     'seg_source': seg_source, 'seg_chan': seg_chan, 'diameter': diameter,
                     'flow_th': flow_th, 'cellprob_th': cellprob_th, 'use_gpu': use_gpu, 'seg_drop_edge': seg_drop_edge,
                     'run_seg_btn': run_seg_btn, 'seg_overlay': seg_overlay, 'seg_tiff_file': seg_tiff_file,
@@ -838,7 +841,7 @@ def build_ui():
                 
                 # ==================== Wire up Radial Profile callbacks ====================
                 radialprofile_components = {
-                    'tgt_quick': tgt_quick, 'ref_quick': ref_quick,
+                    'tgt_quick': tgt_quick, 'ref_quick': ref_quick, 'mode': mode,
                     'seg_source_q': seg_source_q, 'seg_chan_q': seg_chan_q, 'diameter_q': diameter_q,
                     'flow_th_q': flow_th_q, 'cellprob_th_q': cellprob_th_q, 'use_gpu_q': use_gpu_q, 'seg_drop_edge_q': seg_drop_edge_q,
                     'tgt_chan_q': tgt_chan_q, 'tgt_mask_mode_q': tgt_mask_mode_q, 'tgt_pct_q': tgt_pct_q,
