@@ -10,6 +10,7 @@ import pandas as pd
 import numpy as np
 
 from dualcellquant import *
+from dualcellquant.mode import effective_reference, is_single
 
 
 def create_radialprofile_callbacks(components):
@@ -89,6 +90,7 @@ def create_radialprofile_callbacks(components):
     
     masks_state = components['masks_state']
     quant_df_state = components['quant_df_state']
+    mode = components['mode']
     
     # Cache state variables
     prof_cache_df_state_q = components['prof_cache_df_state_q']
@@ -105,11 +107,14 @@ def create_radialprofile_callbacks(components):
                           r_ch, r_mode, r_pct, r_sat, r_min,
                           bg_en, bg_mode, bg_rad, dark_pct, bg_t, bg_r, nm_en, nm_m,
                           p_start, p_end, p_win, p_step, p_smooth, p_err, p_show_ratio,
-                          eps, pw, ph, sg_w, sg_p):
+                          eps, pw, ph, sg_w, sg_p, mode=None):
         """Run steps 1→2→3→5→6 in sequence."""
-        if tgt_img is None or ref_img is None:
-            return (
-                "❌ Please upload both target and reference images.",
+        single = is_single(mode)
+        ref_img = effective_reference(mode, ref_img)
+        if tgt_img is None or (not single and ref_img is None):
+            # NB: this function is a generator, so the message must be yielded (a bare return would drop it)
+            yield (
+                "❌ Please upload a target image." if single else "❌ Please upload both target and reference images.",
                 None, None, None, None,  # profile tables RAW/SG, csvs (RAW/SG), plot
                 None, None,         # quant table, csv
                 None, None,         # integrate overlays
@@ -119,6 +124,7 @@ def create_radialprofile_callbacks(components):
                 None,               # prof_cache_params_state
                 None                # peak_diff_state
             )
+            return
         
         progress = []
         
@@ -176,9 +182,12 @@ def create_radialprofile_callbacks(components):
             _, _, tgt_mask = apply_mask(
                 tgt_img, masks, t_ch, t_sat, t_mode, t_pct, t_min, None, "target_mask"
             )
-            _, _, ref_mask = apply_mask(
-                ref_img, masks, r_ch, r_sat, r_mode, r_pct, r_min, None, "reference_mask"
-            )
+            if ref_img is None:  # Single mode: no Reference mask
+                ref_mask = None
+            else:
+                _, _, ref_mask = apply_mask(
+                    ref_img, masks, r_ch, r_sat, r_mode, r_pct, r_min, None, "reference_mask"
+                )
             progress[-1] = "✅ Step 2/5: Masks applied"
             yield (
                 "\n".join(progress),
@@ -213,10 +222,11 @@ def create_radialprofile_callbacks(components):
                     out_tar_bg = compute_dark_background(tgt_img, t_ch, float(dark_pct), use_native_scale=True)
                 except Exception:
                     out_tar_bg = bg_t
-                try:
-                    out_ref_bg = compute_dark_background(ref_img, r_ch, float(dark_pct), use_native_scale=True)
-                except Exception:
-                    out_ref_bg = bg_r
+                if ref_img is not None:
+                    try:
+                        out_ref_bg = compute_dark_background(ref_img, r_ch, float(dark_pct), use_native_scale=True)
+                    except Exception:
+                        out_ref_bg = bg_r
             mt = float(bg_t) if (bg_en and bgm == "manual") else None
             mr = float(bg_r) if (bg_en and bgm == "manual") else None
             
@@ -294,6 +304,7 @@ def create_radialprofile_callbacks(components):
                 man_t=mt, man_r=mr,
                 ratio_eps=float(eps),
                 mask_shape=mshape, lab_count=lab_count, lab_max=lab_max,
+                mode="Single" if single else "Dual",
             )
             
             # Build a 3-column grid image for UI display (use show_ratio setting)
@@ -358,7 +369,7 @@ def create_radialprofile_callbacks(components):
             pp_norm_enable_q, pp_norm_method_q,
             prof_start_q, prof_end_q, prof_window_size_q, prof_window_step_q, prof_smoothing_q, prof_show_err_q, profile_show_ratio_q,
             ratio_eps_q, px_w_q, px_h_q,
-            components['sg_window_q'], components['sg_poly_q']
+            components['sg_window_q'], components['sg_poly_q'], mode
         ],
         outputs=[
             progress_text,
@@ -378,8 +389,9 @@ def create_radialprofile_callbacks(components):
                               bg_en, bg_mode, bg_rad, dark_pct, nm_en, nm_m,
                               bg_t, bg_r, eps,
                               sg_w, sg_p,
-                              cache_df, cache_csv, cache_plot, cache_params, peak_df):
+                              cache_df, cache_csv, cache_plot, cache_params, peak_df, mode=None):
         """Redraw profile grid (apply SG), and generate SG-smoothed table. Uses cache when possible."""
+        ref_img = effective_reference(mode, ref_img)
         # Always ignore any previously computed peaks for a pure redraw
         peak_df = None
         if masks is None:
@@ -407,6 +419,7 @@ def create_radialprofile_callbacks(components):
             man_t=mt, man_r=mr,
             ratio_eps=float(eps),
             mask_shape=mshape, lab_count=lab_count, lab_max=lab_max,
+            mode="Single" if is_single(mode) else "Dual",
         )
         
         def params_equal(a, b):
@@ -470,15 +483,15 @@ def create_radialprofile_callbacks(components):
             pp_norm_enable_q, pp_norm_method_q,
             bak_tar_q, bak_ref_q, ratio_eps_q,
             components['sg_window_q'], components['sg_poly_q'],
-            prof_cache_df_state_q, prof_cache_csv_state_q, prof_cache_plot_state_q, prof_cache_params_state_q, peak_diff_state_q
+            prof_cache_df_state_q, prof_cache_csv_state_q, prof_cache_plot_state_q, prof_cache_params_state_q, peak_diff_state_q, mode
         ],
         outputs=[profile_table_q_raw, profile_csv_q, profile_table_q_sg, profile_csv_q_sg, profile_plot_q, prof_cache_df_state_q, prof_cache_csv_state_q, prof_cache_plot_state_q, prof_cache_params_state_q],
     )
     
     # Peak difference callback
-    def _compute_peaks(cache_df, quant_df, min_pct, max_pct, smoothing, show_err, show_ratio, peak_algo, sg_window, sg_poly, peak_slope_eps_rel):
+    def _compute_peaks(cache_df, quant_df, min_pct, max_pct, smoothing, show_err, show_ratio, peak_algo, sg_window, sg_poly, peak_slope_eps_rel, mode=None):
         """Compute peak differences and update plot as a 3-col grid for all labels, honoring T/R toggle."""
-        if cache_df is None or cache_df.empty:
+        if is_single(mode) or cache_df is None or cache_df.empty:
             return gr.update(value=pd.DataFrame()), None, gr.update(), None
         
         algo = str(peak_algo) if peak_algo is not None else 'global_max'
@@ -535,7 +548,7 @@ def create_radialprofile_callbacks(components):
     
     run_peak_diff_btn_q.click(
         fn=_compute_peaks,
-        inputs=[prof_cache_df_state_q, quant_df_state, peak_min_pct_q, peak_max_pct_q, prof_smoothing_q, prof_show_err_q, profile_show_ratio_q, peak_algo_q, components['sg_window_q'], components['sg_poly_q'], components['peak_slope_eps_rel_q']],
+        inputs=[prof_cache_df_state_q, quant_df_state, peak_min_pct_q, peak_max_pct_q, prof_smoothing_q, prof_show_err_q, profile_show_ratio_q, peak_algo_q, components['sg_window_q'], components['sg_poly_q'], components['peak_slope_eps_rel_q'], mode],
         outputs=[peak_diff_table_q, peak_diff_csv_q, profile_plot_q, peak_diff_state_q],
     )
 

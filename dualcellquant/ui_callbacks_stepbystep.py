@@ -21,7 +21,16 @@ from dualcellquant.core import (
     build_selection_mask, format_mask_mean_stats, format_array_mask_mean_stats, saturation_mask, saturation_union,
     preprocess_for_processing, dark_region_mask,
 )
-from dualcellquant.mode import effective_reference
+from dualcellquant.mode import effective_reference, is_single
+
+
+_NEED_REF_MSG = "Please upload a reference image (or switch to Single mode)."
+
+
+def _require_dual_reference(mode, ref_img):
+    """Dual must not silently run Single-style when no Reference is uploaded."""
+    if not is_single(mode) and ref_img is None:
+        raise ValueError(_NEED_REF_MSG)
 
 
 def _require_ref_mask(ref_img, ref_mask):
@@ -166,6 +175,7 @@ def create_stepbystep_callbacks(components):
     
     # Segmentation
     def _run_seg(tgt_img, ref_img, seg_source, seg_chan, diameter, flow_th, cellprob_th, use_gpu, drop_edge, mode=None):
+        _require_dual_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         # Align behavior with Quick tab: allow mild border contact but drop largely truncated cells
         ov, seg_tif, mask_viz, masks = run_segmentation(
@@ -315,7 +325,7 @@ def create_stepbystep_callbacks(components):
             man_t=float(mt) if mt is not None else None, man_r=float(mr) if mr is not None else None,
             ratio_eps=float(eps), dark_region=str(dark_region),
             mask_shape=mshape, lab_count=lab_count, lab_max=lab_max,
-            mode=str(mode),
+            mode="Single" if is_single(mode) else "Dual",
         )
         # No SG table yet on initial compute; return RAW table and empty SG table
         return df_all, csv_all, None, None, grid_img, df_all, csv_all, grid_img, params
@@ -356,7 +366,7 @@ def create_stepbystep_callbacks(components):
             man_t=float(mt) if mt is not None else None, man_r=float(mr) if mr is not None else None,
             ratio_eps=float(eps), dark_region=str(dark_region),
             mask_shape=mshape, lab_count=lab_count, lab_max=lab_max,
-            mode=str(mode),
+            mode="Single" if is_single(mode) else "Dual",
         )
 
         # If cached and params identical, rebuild grid and SG table from cache
@@ -498,6 +508,7 @@ def create_stepbystep_callbacks(components):
     
     # Apply masks
     def _apply_masks_both(tgt_img, ref_img, m, t_ch, t_sat, t_mode, t_p, t_mino, r_ch, r_sat, r_mode, r_p, r_mino, mode=None):
+        _require_dual_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         t_ov, t_tiff_path, t_mask = apply_mask(tgt_img, m, t_ch, t_sat, t_mode, t_p, t_mino, None, "target_mask")
         if ref_img is None:  # Single mode: no Reference mask

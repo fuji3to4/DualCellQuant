@@ -128,4 +128,52 @@ for f in step_deps:
     assert f.inputs[-1]._id == mode_id, f.fn.__name__
 print("  OK (%d deps)" % len(step_deps))
 
+print("Test 8: Radial Profile tab honors the mode")
+RAD_MOD = "dualcellquant.ui_callbacks_radialprofile"
+_quick = get_fn("_run_full_pipeline", RAD_MOD)
+qargs = ("target", "gray", 0, 0.4, 0.0, False, False,
+         "gray", "none", 75.0, 254, 0,
+         "gray", "none", 75.0, 254, 0,
+         False, "rolling", 50, 5.0, 0.0, 0.0, False, "min-max",
+         0, 150, 10, 5, 1, False, True,
+         1e-6, 1.0, 1.0, 5, 2)
+o = list(_quick(None, None, *qargs, "Single"))
+assert len(o) == 1 and "Please upload a target image." in o[0][0], o
+o = list(_quick(tgt_img, None, *qargs, "Dual"))
+assert len(o) == 1 and "Please upload both target and reference images." in o[0][0], o
+core.get_model = lambda use_gpu=False: _M()
+o = list(_quick(tgt_img, ref_img, *qargs, "Single"))[-1]
+assert "Error" not in o[0], o[0]
+assert o[1] is not None and "mean_target" in o[1].columns
+assert not [c for c in o[1].columns if "reference" in c or "ratio" in c]
+assert o[6] is not None and not [c for c in o[6].columns if "reference" in c or "ratio" in c]
+assert o[9] is None and o[17].get("mode") == "Single"
+o = list(_quick(tgt_img, ref_img, *qargs, "Dual"))[-1]
+assert "mean_reference" in o[1].columns and o[17].get("mode") == "Dual"
+print("  OK")
+
+print("Test 9: Radial Profile cache keyed by normalized mode; peaks skipped in Single")
+_upd = get_fn("_update_single_profile", RAD_MOD)
+uargs = ("gray", "gray", 0, 150, 10, 5, 1, False, True, False, "rolling", 50, 5.0, False, "min-max", 7.0, 7.0, 1e-6, 5, 2)
+dd = _upd(tgt_img, ref_img, masks, *uargs, None, None, None, None, None, "Dual")
+assert "mean_reference" in dd[0].columns and dd[8]["mode"] == "Dual"
+dn = _upd(tgt_img, ref_img, masks, *uargs, dd[5], dd[6], dd[7], dd[8], None, None)
+assert dn[5] is dd[5], "mode=None shares the Dual cache"
+ds = _upd(tgt_img, ref_img, masks, *uargs, dd[5], dd[6], dd[7], dd[8], None, "Single")
+assert "mean_reference" not in ds[0].columns and ds[8]["mode"] == "Single"
+_peaks = get_fn("_compute_peaks", RAD_MOD)
+pk = _peaks(dd[0], None, 0.0, 100.0, 1, False, True, "global_max", 5, 2, 0.001, "Single")
+assert pk[1] is None and pk[3] is None and pk[0]["value"].empty
+print("  OK")
+
+print("Test 10: Step-by-Step Dual without a Reference raises a readable error")
+for fn_, a_ in ((_run_seg, (tgt_img, None, "target", "gray", 0, 0.4, 0.0, False, False, "Dual")),
+                (_apply, (tgt_img, None, masks, "gray", 254, "none", 75.0, 0, "gray", 254, "none", 75.0, 0, "Dual"))):
+    try:
+        fn_(*a_)
+        assert False, "expected ValueError"
+    except ValueError as e:
+        assert "upload a reference image" in str(e), e
+print("  OK")
+
 print("\nAll Single mode UI tests passed")
