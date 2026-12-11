@@ -15,6 +15,7 @@ from dualcellquant import (
     dark_region_mask,
     saturation_union,
 )
+from dualcellquant.mode import effective_reference, require_reference
 
 
 def roi_labels_text(selected_labels: list) -> str:
@@ -30,9 +31,11 @@ def recompute_roi_preview(tgt_img, ref_img, masks, x0, y0, x1, y1):
     Target and the Reference image (same rectangle on both, since ROI
     selection is shared regardless of which image was clicked).
 
+    ref_img may be None (Single mode); ref_preview is then None.
+
     Returns (norm_x0, norm_y0, norm_x1, norm_y1, tgt_preview, ref_preview, labels_text).
     """
-    if tgt_img is None or ref_img is None or masks is None:
+    if tgt_img is None or masks is None:
         return 0, 0, 0, 0, tgt_img, ref_img, "Selected cells: (none)"
     x0 = 0 if x0 is None else x0
     y0 = 0 if y0 is None else y0
@@ -40,7 +43,10 @@ def recompute_roi_preview(tgt_img, ref_img, masks, x0, y0, x1, y1):
     y1 = 0 if y1 is None else y1
     _, rect_bool, selected_labels, norm_rect = select_masks_in_rect(masks, x0, y0, x1, y1)
     tgt_preview = build_roi_preview(tgt_img, masks, selected_labels, rect_bool)
-    ref_preview = build_roi_preview(ref_img, masks, selected_labels, rect_bool)
+    ref_preview = (
+        None if ref_img is None
+        else build_roi_preview(ref_img, masks, selected_labels, rect_bool)
+    )
     return (*norm_rect, tgt_preview, ref_preview, roi_labels_text(selected_labels))
 
 
@@ -64,7 +70,8 @@ def build_roi_and_quantify(
     y0 = 0 if y0 is None else y0
     x1 = 0 if x1 is None else x1
     y1 = 0 if y1 is None else y1
-    if masks is None or tgt_mask is None or ref_mask is None:
+    # Single mode: ref_img and ref_mask are both None. Dual needs both.
+    if masks is None or tgt_mask is None or (ref_img is None) != (ref_mask is None):
         return empty
 
     filtered_masks, rect_bool, selected_labels, _ = select_masks_in_rect(masks, x0, y0, x1, y1)
@@ -96,6 +103,7 @@ def create_roi_callbacks(components: dict) -> None:
     """Wire up all events for the Adv. ROI Rectangle Quantify section."""
     tgt = components['tgt']
     ref = components['ref']
+    mode = components['mode']
     masks_state = components['masks_state']
     tgt_mask_state = components['tgt_mask_state']
     ref_mask_state = components['ref_mask_state']
@@ -158,10 +166,10 @@ def create_roi_callbacks(components: dict) -> None:
 
     # Used together with fn=_on_load_saved on a SINGLE event (not via .then()).
     # Gradio calls this client-side first with the current frontend values of
-    # `inputs` (tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1) followed
+    # `inputs` (tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1, mode) followed
     # by the current values of `outputs` (ignored here); its return value
     # (matching `inputs` length/order) becomes the actual argument list sent to
-    # the backend fn in the SAME round-trip. tgt/ref/masks_state are echoed back
+    # the backend fn in the SAME round-trip. tgt/ref/masks_state/mode are echoed back
     # unchanged (masks_state is a server-side gr.State with no meaningful
     # client-side interpretation); roi_x0..y1 are overridden from localStorage.
     # This single fn+js event is required (rather than a JS-only dep chained
@@ -170,17 +178,17 @@ def create_roi_callbacks(components: dict) -> None:
     # never produces one, so a .then() chained after it never fires, and a
     # gr.State "reset" returned from a JS-only dep never reaches the server.
     _load_roi_js = f"""
-    (tgt, ref, masks, x0, y0, x1, y1) => {{
+    (tgt, ref, masks, x0, y0, x1, y1, mode) => {{
         try {{
             const raw = localStorage.getItem('{settings_key}');
             if (raw) {{
                 const s = JSON.parse(raw);
-                return [tgt, ref, masks, s.roi_x0 ?? 0, s.roi_y0 ?? 0, s.roi_x1 ?? 0, s.roi_y1 ?? 0];
+                return [tgt, ref, masks, s.roi_x0 ?? 0, s.roi_y0 ?? 0, s.roi_x1 ?? 0, s.roi_y1 ?? 0, mode];
             }}
         }} catch (e) {{
             console.warn('Failed to load saved ROI rectangle:', e);
         }}
-        return [tgt, ref, masks, 0, 0, 0, 0];
+        return [tgt, ref, masks, 0, 0, 0, 0, mode];
     }}
     """
 
@@ -213,7 +221,8 @@ def create_roi_callbacks(components: dict) -> None:
     bak_ref = components['bak_ref']
     ratio_eps = components['ratio_eps']
 
-    def _on_select_click(evt: gr.SelectData, tgt_img, ref_img, masks, pending_corner):
+    def _on_select_click(evt: gr.SelectData, tgt_img, ref_img, masks, pending_corner, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         x, y = evt.index
         if pending_corner is None:
             # First click: remember it, don't change the rectangle yet. Save
@@ -229,7 +238,7 @@ def create_roi_callbacks(components: dict) -> None:
     for select_img in (roi_tgt_select_img, roi_ref_select_img):
         select_img.select(
             fn=_on_select_click,
-            inputs=[tgt, ref, masks_state, roi_pending_corner_state],
+            inputs=[tgt, ref, masks_state, roi_pending_corner_state, mode],
             outputs=[
                 roi_pending_corner_state, roi_x0, roi_y0, roi_x1, roi_y1,
                 roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text, roi_save_flag,
@@ -241,7 +250,8 @@ def create_roi_callbacks(components: dict) -> None:
             js=_save_roi_js_gated,
         )
 
-    def _on_numbers_change(tgt_img, ref_img, masks, x0, y0, x1, y1):
+    def _on_numbers_change(tgt_img, ref_img, masks, x0, y0, x1, y1, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         _, _, _, _, tgt_preview, ref_preview, text = recompute_roi_preview(tgt_img, ref_img, masks, x0, y0, x1, y1)
         return tgt_preview, ref_preview, text
 
@@ -253,7 +263,7 @@ def create_roi_callbacks(components: dict) -> None:
     for comp in (roi_x0, roi_y0, roi_x1, roi_y1):
         comp.input(
             fn=_on_numbers_change,
-            inputs=[tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1],
+            inputs=[tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1, mode],
             outputs=[roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text],
         ).then(
             fn=None,
@@ -262,14 +272,15 @@ def create_roi_callbacks(components: dict) -> None:
             js=_save_roi_js,
         )
 
-    def _on_clear(tgt_img, ref_img):
+    def _on_clear(tgt_img, ref_img, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         # Restore the plain (un-highlighted) images rather than blanking them,
         # so the user can immediately click again to start a new rectangle.
         return 0, 0, 0, 0, tgt_img, ref_img, "Selected cells: (none)", None
 
     roi_clear_btn.click(
         fn=_on_clear,
-        inputs=[tgt, ref],
+        inputs=[tgt, ref, mode],
         outputs=[
             roi_x0, roi_y0, roi_x1, roi_y1,
             roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text, roi_pending_corner_state,
@@ -281,12 +292,12 @@ def create_roi_callbacks(components: dict) -> None:
         js=_save_roi_js,
     )
 
-    def _on_load_saved(tgt_img, ref_img, masks, x0, y0, x1, y1):
+    def _on_load_saved(tgt_img, ref_img, masks, x0, y0, x1, y1, mode=None):
         # By the time this backend fn runs, _load_roi_js has already replaced
         # x0..y1 (its return value becomes this call's actual arguments) with
         # whatever was in localStorage, so this simply recomputes the preview
         # against the loaded rectangle and clears any pending corner click.
-        tgt_preview, ref_preview, text = _on_numbers_change(tgt_img, ref_img, masks, x0, y0, x1, y1)
+        tgt_preview, ref_preview, text = _on_numbers_change(tgt_img, ref_img, masks, x0, y0, x1, y1, mode)
         return x0, y0, x1, y1, None, tgt_preview, ref_preview, text
 
     # "Load Saved ROI": pull roi_x0..y1 back out of localStorage on demand
@@ -303,7 +314,7 @@ def create_roi_callbacks(components: dict) -> None:
     # "reset" returned from a JS-only dep never reaches the server anyway.
     roi_load_btn.click(
         fn=_on_load_saved,
-        inputs=[tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1],
+        inputs=[tgt, ref, masks_state, roi_x0, roi_y0, roi_x1, roi_y1, mode],
         outputs=[
             roi_x0, roi_y0, roi_x1, roi_y1, roi_pending_corner_state,
             roi_tgt_select_img, roi_ref_select_img, roi_selected_labels_text,
@@ -311,7 +322,8 @@ def create_roi_callbacks(components: dict) -> None:
         js=_load_roi_js,
     )
 
-    def _on_image_swap(tgt_img, ref_img):
+    def _on_image_swap(tgt_img, ref_img, mode=None):
+        ref_img = effective_reference(mode, ref_img)
         # A new Target/Reference image invalidates any in-progress rectangle:
         # a pending first corner (or already-set coordinates) refers to pixels
         # in the old image and, if left in place, would silently combine with
@@ -325,7 +337,7 @@ def create_roi_callbacks(components: dict) -> None:
     for comp in (tgt, ref):
         comp.change(
             fn=_on_image_swap,
-            inputs=[tgt, ref],
+            inputs=[tgt, ref, mode],
             outputs=[
                 roi_tgt_select_img, roi_ref_select_img,
                 roi_x0, roi_y0, roi_x1, roi_y1, roi_pending_corner_state,
@@ -334,7 +346,11 @@ def create_roi_callbacks(components: dict) -> None:
 
     def _on_build(tgt_img, ref_img, masks, x0, y0, x1, y1, rin, rout, rmino,
                   tmask, rmask, tchan, rchan, pw, ph,
-                  bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None):
+                  bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None, mode=None):
+        require_reference(mode, ref_img)
+        ref_img = effective_reference(mode, ref_img)
+        if ref_img is None:
+            rmask = r_sat = None  # ignore Step-2 Reference state left from a Dual run
         tar_ov, ref_ov, tiff_path, q_df, q_csv, tgt_on, ref_on, ratio_img = build_roi_and_quantify(
             tgt_img, ref_img, masks, x0, y0, x1, y1, rin, rout, rmino,
             tmask, rmask, tchan, rchan, pw, ph,
@@ -351,7 +367,7 @@ def create_roi_callbacks(components: dict) -> None:
             tgt_mask_state, ref_mask_state, tgt_chan, ref_chan, px_w, px_h,
             pp_bg_enable, pp_bg_mode, pp_bg_radius, pp_dark_pct, pp_norm_enable, pp_norm_method,
             bak_tar, bak_ref, ratio_eps, pp_dark_region,
-            components['tgt_sat_state'], components['ref_sat_state'],
+            components['tgt_sat_state'], components['ref_sat_state'], mode,
         ],
         outputs=[
             roi_tar_overlay, roi_ref_overlay, roi_tiff, roi_table, roi_csv,

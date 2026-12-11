@@ -4,10 +4,12 @@
 
 A web-based tool for **objective and reproducible quantification** of fluorescence intensity in the plasma membrane region. DualCellQuant integrates **Cellpose-SAM** automated segmentation with **Euclidean distance transform (EDT)–based radial normalization** to define membrane regions at a fixed normalized distance from the cell boundary, enabling accurate per-cell quantification without manual selection bias.
 
-Two workflows are available via tabs in `dualCellQuant.py`:
+A **Mode** radio above the tabs selects the analysis type (default Dual; your choice is remembered in the browser):
 
-- **Dual images**: Target + Reference images → AND mask → ratios and stats
-- **Single image**: One image → (optional) Radial mask → Mask → stats
+- **Dual**: Target + Reference images → AND mask → T/R ratios, stats and peak difference
+- **Single**: Target image only → Target mask is the final mask → stats
+
+Two workflows are available via tabs in `dualCellQuant.py`: **📋 Step-by-Step** and **⚡ Radial Profile**. Both honor the selected Mode.
 
 website:[DualCellQuant](https://dna00.bio.kyutech.ac.jp/dualcellquant/)
 
@@ -19,6 +21,7 @@ website:[DualCellQuant](https://dna00.bio.kyutech.ac.jp/dualcellquant/)
   - none / global percentile / global Otsu / per-cell percentile / per-cell Otsu
   - Optional restriction to the radial ROI (per label)
 - 📊 **Per-cell statistics**: AND(Target, Reference[, Radial]) → Mean/Sum per mask and per whole cell → Target/Reference ratio image and CSV export
+- 📈 Per-cell column histograms under each Step-by-Step result table (up to 4, choose columns from a dropdown)
 - 🖼️ Clear overlays with cell IDs and downloadable NumPy arrays for all masks
 - 🧹 Optional Preprocess: Background correction (Rolling ball) and Normalization (z-score, robust z, min-max, percentile)
   - Default: OFF
@@ -78,14 +81,12 @@ If `torch.cuda.is_available()` returns `True`, GPU support is enabled.
 
 ## Workflows ▶️
 
-### Single image (new)
+### Mode: Single vs Dual
 
-1. Run Cellpose-SAM segmentation on the uploaded image
-2. Build Radial mask (optional)
-3. Apply Mask (none/global/per-cell; saturation limit; min object size)
-4. Quantify per cell (on-mask and whole-cell stats; CSV export)
+- **Dual** (default): Target and Reference images; final mask = AND of Target and Reference masks (optionally with the Radial ROI); Target/Reference ratio and peak difference are computed.
+- **Single**: Target image only; the Target mask is the final mask. Tables/CSV keep the Dual column names but contain only Target columns. No ratio and no peak difference. All Reference inputs and outputs are hidden.
 
-Outputs: label mask TIFF, mask TIFF, table CSV, image overlay previews.
+The steps below describe the Dual flow; in Single mode skip the Reference parts.
 
 ### Dual images
 
@@ -181,7 +182,7 @@ Outputs: label mask TIFF, mask TIFF, table CSV, image overlay previews.
 
 - Radial outer >100% includes background near the cell. As of now, T/R uses only pixels with Reference > 0, to avoid NaN/inf. If you want Target/Reference masks computed strictly within ≤100% (inside-cell only), consider adding a toggle to clip ROI at 100%.
 - No persistent project/session saving; use the exported `.npy`/`.csv` files to reproduce results.
-- The Single image flow computes single-channel statistics only (no ratio). Ratios remain in the Dual images flow.
+- Single mode computes Target-only statistics (no ratio, no peak difference). Ratios remain in Dual mode.
 
 
 
