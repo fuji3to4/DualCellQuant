@@ -200,18 +200,24 @@ vis_bf = next(f for f in fns if f.fn is _vis)
 BG0 = ("dark_subtract", "dark_subtract")  # default BG methods of both tabs
 single_u, dual_u = _vis("Single", *BG0), _vis("Dual", *BG0)
 assert len(single_u) == len(dual_u) == len(vis_bf.outputs)
+# Single-only components (shown in Single, hidden in Dual) are checked in Test 20
+SINGLE_ONLY = {"examples_single", "examples_single_q"}
+_keep = [getattr(o, 'elem_id', None) not in SINGLE_ONLY for o in vis_bf.outputs]
+single_u = [u for u, k in zip(single_u, _keep) if k]
+dual_u_all, dual_u = dual_u, [u for u, k in zip(dual_u, _keep) if k]
+_outs = [o for o, k in zip(vis_bf.outputs, _keep) if k]
 s_vis = [u['visible'] for u in single_u if 'visible' in u]
 d_vis = [u['visible'] for u in dual_u if 'visible' in u]
 assert len(s_vis) >= 20 and not any(s_vis), s_vis
 assert len(d_vis) == len(s_vis) and all(d_vis)
-assert all(u['visible'] for u in _vis(None, *BG0) if 'visible' in u), "None means Dual"
+assert all(u['visible'] for u, k in zip(_vis(None, *BG0), _keep) if k and 'visible' in u), "None means Dual"
 apply_btn = next(o for o in vis_bf.outputs if getattr(o, 'value', None) == "2. Apply Target & Reference masks")
-i_btn = vis_bf.outputs.index(apply_btn)
+i_btn = _outs.index(apply_btn)
 assert single_u[i_btn]['value'] == "2. Apply Target mask"
 assert dual_u[i_btn]['value'] == "2. Apply Target & Reference masks"
 # every hidden component starts visible (the Dual default), so no-change restores stay correct
 comps_ = {c['id']: c for c in cfg['components']}
-for o, u in zip(vis_bf.outputs, dual_u):
+for o, u in zip(_outs, dual_u):
     if 'visible' in u:
         assert comps_[o._id]['props'].get('visible', True) is True, o
 print("  OK (%d hidden)" % len(s_vis))
@@ -320,6 +326,24 @@ o_s = list(_quick(tgt_img, ref_img, *qargs, "Single"))[-1]
 assert "Peak Analysis" not in o_s[0], o_s[0]
 o_d = list(_quick(tgt_img, ref_img, *qargs, "Dual"))[-1]
 assert "Peak Analysis" in o_d[0], o_d[0]
+print("  OK")
+
+print("Test 20: sample images follow the mode (Single loads only the Target sample)")
+ex_s, ex_sq = by_elem.get("examples_single"), by_elem.get("examples_single_q")
+assert ex_s and ex_sq, "Single-mode Examples datasets missing"
+for eid in (ex_s, ex_sq):
+    props = comps_[eid]['props']
+    assert props.get('visible', True) is False, "Single examples must start hidden (Dual default)"
+    assert len(props['components']) == 1, props['components']   # Target only
+ex_dual = [c['id'] for c in cfg['components'] if c.get('type') == 'dataset'
+           and c['id'] not in (ex_s, ex_sq)]
+assert len(ex_dual) == 2, ex_dual
+s_all, d_all = _vis("Single", *BG0), dual_u_all
+pos = {o._id: i for i, o in enumerate(vis_bf.outputs)}
+for eid in (ex_s, ex_sq):
+    assert s_all[pos[eid]]['visible'] is True and d_all[pos[eid]]['visible'] is False
+for eid in ex_dual:
+    assert s_all[pos[eid]]['visible'] is False and d_all[pos[eid]]['visible'] is True
 print("  OK")
 
 print("\nAll Single mode UI tests passed")

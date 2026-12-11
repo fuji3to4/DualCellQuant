@@ -165,7 +165,7 @@ def build_ui():
 
                         with gr.Row():
                             with gr.Column(scale=1):
-                                gr.Examples(
+                                examples_dual = gr.Examples(
                                     examples=[
                                         [
                                             "https://github.com/fuji3to4/DualCellQuant/raw/main/examples/data/0.5_C001Z002.png",
@@ -174,6 +174,14 @@ def build_ui():
                                     ],
                                     inputs=[tgt, ref],
                                     label="💡 Try sample images",
+                                )
+                                # Single mode: Target sample only (shown instead of the pair above)
+                                examples_single = gr.Examples(
+                                    examples=[["https://github.com/fuji3to4/DualCellQuant/raw/main/examples/data/0.5_C001Z002.png"]],
+                                    inputs=[tgt],
+                                    label="💡 Try sample image",
+                                    elem_id="examples_single",
+                                    visible=False,
                                 )
                             with gr.Column(scale=1):
                                 gr.Markdown("")
@@ -699,7 +707,7 @@ def build_ui():
                             ref_quick = gr.Image(type="pil", label="Reference image", image_mode="RGB", width=600)
                         with gr.Row():
                             with gr.Column(scale=1):
-                                gr.Examples(
+                                examples_dual_q = gr.Examples(
                                     examples=[
                                         [
                                             "https://github.com/fuji3to4/DualCellQuant/raw/main/examples/data/0.5_C001Z002.png",
@@ -709,6 +717,14 @@ def build_ui():
                                     inputs=[tgt_quick, ref_quick],
                                     label="💡 Try sample images",
                                     elem_id="examples_radial"
+                                )
+                                # Single mode: Target sample only (shown instead of the pair above)
+                                examples_single_q = gr.Examples(
+                                    examples=[["https://github.com/fuji3to4/DualCellQuant/raw/main/examples/data/0.5_C001Z002.png"]],
+                                    inputs=[tgt_quick],
+                                    label="💡 Try sample image",
+                                    elem_id="examples_single_q",
+                                    visible=False,
                                 )
                             with gr.Column(scale=1):
                                 gr.Markdown("")
@@ -1124,7 +1140,11 @@ def build_ui():
             # Radial Profile
             ref_quick, seg_source_q, ref_mask_col_q, ratio_eps_q,
             integrate_ref_overlay_q, profile_show_ratio_q, peak_heading_q, peak_section_q,
+            # Sample image pairs (Target + Reference)
+            examples_dual.dataset, examples_dual_q.dataset,
         ]
+        # Shown only in Single (start hidden, the Dual default)
+        shown_in_single = [examples_single.dataset, examples_single_q.dataset]
         # (component, attribute, Single text); the Dual text is the component's own.
         single_labels = [
             (run_tgt_btn, 'value', "2. Apply Target mask"),
@@ -1150,12 +1170,13 @@ def build_ui():
             bak_vis = [gr.update(visible=reference_bg_visible(bg_mode_value, mode_value)),
                        gr.update(visible=reference_bg_visible(bg_mode_q_value, mode_value))]
             labels = [gr.update(**{attr: s_txt if single else d_txt}) for _, attr, s_txt, d_txt in single_labels]
-            return vis + bak_vis + labels
+            single_vis = [gr.update(visible=single) for _ in shown_in_single]
+            return vis + single_vis + bak_vis + labels
 
         mode.change(
             fn=_apply_mode_visibility,
             inputs=[mode, pp_bg_mode, pp_bg_mode_q],
-            outputs=hidden_in_single + [bak_ref, bak_ref_q] + [c for c, *_ in single_labels],
+            outputs=hidden_in_single + shown_in_single + [bak_ref, bak_ref_q] + [c for c, *_ in single_labels],
         )
     
     return demo
