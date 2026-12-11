@@ -1,9 +1,6 @@
-"""Helpers for per-table column histograms (column choices and plotting)."""
+"""Helpers for per-table column histograms (column choices and plot data)."""
 from __future__ import annotations
 
-import matplotlib
-matplotlib.use("Agg", force=True)
-from matplotlib.figure import Figure
 import numpy as np
 import pandas as pd
 
@@ -64,20 +61,30 @@ def _hist_bins(values):
     return MAX_BINS if len(edges) - 1 > MAX_BINS else edges
 
 
-def column_histogram(df, column) -> Figure | None:
+def _finite_values(df, column):
     if df is None or df.empty or column not in df.columns:
         return None
     values = pd.to_numeric(df[column], errors="coerce").to_numpy(dtype=float)
-    values = values[np.isfinite(values)]
-    fig = Figure(figsize=(5, 3.2))
-    ax = fig.add_subplot(1, 1, 1)
-    if values.size:
-        ax.hist(values, bins=_hist_bins(values), color="#4C78A8", edgecolor="white")
-    ax.set_title(f"{column} (n={values.size})")
-    ax.set_xlabel(str(column))
-    ax.set_ylabel("Cells")
-    fig.tight_layout()
-    return fig
+    return values[np.isfinite(values)]
+
+
+def histogram_frame(df, column) -> pd.DataFrame | None:
+    """Bin centres and counts for a numeric column; None when there is nothing to plot."""
+    values = _finite_values(df, column)
+    if values is None or values.size == 0:
+        return None
+    counts, edges = np.histogram(values, bins=_hist_bins(values))
+    return pd.DataFrame({"bin_center": (edges[:-1] + edges[1:]) / 2.0,
+                         "count": counts.astype(int)})
+
+
+def histogram_update(df, column) -> dict:
+    """gr.update for a gr.BarPlot slot (value None when there is no data)."""
+    values = _finite_values(df, column)
+    n = 0 if values is None else int(values.size)
+    import gradio as gr
+    return gr.update(value=histogram_frame(df, column), title=f"{column} (n={n})",
+                     x_title=str(column))
 
 
 def build_histogram_panel(table, elem_prefix: str) -> dict:
@@ -102,7 +109,7 @@ def build_histogram_panel(table, elem_prefix: str) -> dict:
                                          allow_custom_value=True)
                         if i >= 1:
                             close_btns.append((i, gr.Button("✕", size="sm", scale=0, min_width=40)))
-                    plot = gr.Plot()
+                    plot = gr.BarPlot(x="bin_center", y="count", y_title="Cells", height=260)
                 slots.append(col)
                 dropdowns.append(dd)
                 plots.append(plot)
@@ -120,15 +127,15 @@ def build_histogram_panel(table, elem_prefix: str) -> dict:
                 taken = [new[j] for j in range(MAX_SLOTS) if j != i and new[j] is not None]
                 new[i] = refresh_choice(values[i], choices, taken)
         dd_updates = [gr.update(choices=choices, value=v) for v in new]
-        figs = [column_histogram(df, v) if (shown[i] and v is not None) else None
+        figs = [histogram_update(df, v) if (shown[i] and v is not None) else gr.update(value=None)
                 for i, v in enumerate(new)]
         return (*dd_updates, *figs)
 
     def _hist_draw(table_value, column):
         df = to_dataframe(table_value)
         if column not in numeric_columns(df):
-            return None
-        return column_histogram(df, column)
+            return gr.update(value=None)
+        return histogram_update(df, column)
 
     def _hist_add(table_value, *args):
         *values, shown = args
@@ -146,7 +153,7 @@ def build_histogram_panel(table, elem_prefix: str) -> dict:
             shown[k] = True
             slot_upd[k] = gr.update(visible=True)
             dd_upd[k] = gr.update(choices=choices, value=col)
-            plot_upd[k] = column_histogram(df, col)
+            plot_upd[k] = histogram_update(df, col)
         return (*slot_upd, *dd_upd, *plot_upd, gr.update(visible=not all(shown)), shown)
 
     def _make_close(i):

@@ -10,7 +10,8 @@ from dualcellquant.histograms import (
     MAX_SLOTS,
     MAX_BINS,
     _hist_bins,
-    column_histogram,
+    histogram_frame,
+    histogram_update,
     default_column,
     numeric_columns,
     refresh_choice,
@@ -43,26 +44,30 @@ assert numeric_columns(to_dataframe({"headers": ["label", "x"], "data": [[1, 2.0
 assert numeric_columns(pd.DataFrame({"flag": [True, False], "x": [1.0, 2.0]})) == ["x"]  # bool excluded
 assert "note" not in numeric_columns(d) and "area_cell_px" in numeric_columns(d)
 # histogram
-fig = column_histogram(df, "mean_target_on_mask")
-assert fig.axes[0].get_title() == "mean_target_on_mask (n=3)"
-assert fig.axes[0].get_xlabel() == "mean_target_on_mask" and fig.axes[0].get_ylabel() == "Cells"
-# all-NaN column
-fig0 = column_histogram(df, "allnan")
-assert fig0.axes[0].get_title() == "allnan (n=0)"
-assert len(fig0.axes[0].patches) == 0
-# empty table / missing column
-assert column_histogram(None, "x") is None and column_histogram(df, "missing") is None
+fr = histogram_frame(df, "mean_target_on_mask")
+assert list(fr.columns) == ["bin_center", "count"]
+assert int(fr["count"].sum()) == int(np.isfinite(df["mean_target_on_mask"]).sum())
+assert fr["bin_center"].is_monotonic_increasing
+assert histogram_frame(df, "allnan") is None
+assert histogram_frame(None, "x") is None and histogram_frame(df, "missing") is None
+assert histogram_frame(df, "note") is None
+n_finite = int(np.isfinite(df["mean_target_on_mask"]).sum())
+u = histogram_update(df, "mean_target_on_mask")
+assert u["title"] == f"mean_target_on_mask (n={n_finite})" and u["x_title"] == "mean_target_on_mask"
+assert u["value"] is not None and len(u["value"]) == len(fr)
+u0 = histogram_update(df, "allnan")
+assert u0["value"] is None and u0["title"] == "allnan (n=0)"
 print("  OK")
 
 print("Test: bin count is capped (outlier must not explode 'auto' bins)")
 vals = np.concatenate([1 + 0.01 * np.arange(100), [1e6]])
-assert len(column_histogram(pd.DataFrame({"r": vals}), "r").axes[0].patches) <= MAX_BINS
+assert len(histogram_frame(pd.DataFrame({"r": vals}), "r")) <= MAX_BINS
 # force the over-cap path regardless of NumPy version (NumPy 1.26 gives ~millions here)
 _orig = np.histogram_bin_edges
 np.histogram_bin_edges = lambda a, bins=10, **kw: np.linspace(0, 1, 10001)
 try:
     assert _hist_bins(vals) == MAX_BINS
-    assert len(column_histogram(pd.DataFrame({"r": vals}), "r").axes[0].patches) <= MAX_BINS
+    assert len(histogram_frame(pd.DataFrame({"r": vals}), "r")) <= MAX_BINS
 finally:
     np.histogram_bin_edges = _orig
 small = _hist_bins(np.array([1.0, 2.0, 3.0, 4.0]))

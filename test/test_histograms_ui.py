@@ -66,7 +66,7 @@ for p in PREFIXES:
     tid, bf = refresh_for(p)
     outs = bf.outputs
     dd = [o for o in outs if o.get_block_name() == 'dropdown']
-    pl = [o for o in outs if o.get_block_name() == 'plot']
+    pl = [o for o in outs if o.get_block_name() == 'nativeplot']
     assert len(dd) == MAX_SLOTS and len(pl) == MAX_SLOTS, (p, len(dd), len(pl))
     dep = [d for d in deps if [tid, "change"] in [list(t) for t in d['targets']]
            and d.get('backend_fn') and set(o._id for o in outs) <= set(d['outputs'])]
@@ -95,8 +95,8 @@ for p in PREFIXES:
     choices = [c[0] if isinstance(c, (list, tuple)) else c for c in dds[0]['choices']]
     assert choices == ["area_px", "mean_target_whole", "mean_target_on_mask"], choices
     assert dds[0]['value'] == "mean_target_whole", dds[0]['value']
-    assert plots[0] is not None
-    assert "(n=2)" in plots[0].axes[0].get_title()
+    assert plots[0]["value"] is not None
+    assert "(n=2)" in plots[0]["title"]
     # a slot keeps its column if still present
     dds, plots = call_refresh(bf, single_df, ["mean_target_on_mask", None, None, None],
                               [True, False, False, False])
@@ -113,7 +113,7 @@ for p in PREFIXES:
     # gradio dict payload works too
     dds, plots = call_refresh(bf, {"headers": list(single_df.columns), "data": single_df.values.tolist()},
                               [None] * MAX_SLOTS, [True, False, False, False])
-    assert dds[0]['value'] == "mean_target_whole" and plots[0] is not None
+    assert dds[0]['value'] == "mean_target_whole" and plots[0]["value"] is not None
 print("  OK")
 
 print("Test 3b: the brief's case - Single table with mean_target_on_mask first")
@@ -173,10 +173,10 @@ print("Test 5: empty table -> no choices, all plots None, no exception")
 for p in PREFIXES:
     _, bf = refresh_for(p)
     dds, plots = call_refresh(bf, None, [None] * MAX_SLOTS, [True, True, False, False])
-    assert all(pl is None for pl in plots), plots
+    assert all(pl["value"] is None for pl in plots), plots
     assert all(list(d['choices']) == [] for d in dds)
     dds, plots = call_refresh(bf, pd.DataFrame(), ["x"] * MAX_SLOTS, [True, True, True, True])
-    assert all(pl is None for pl in plots)
+    assert all(pl["value"] is None for pl in plots)
     slots = [by_elem[f"{p}_slot{i}"] for i in range(MAX_SLOTS)]
     add = hist_fn("_hist_add", by_elem[f"{p}_add"])
     res = add.fn(None, *([None] * MAX_SLOTS), [True, False, False, False])
@@ -187,13 +187,13 @@ print("Test 6: each dropdown .change redraws its own plot")
 for p in PREFIXES:
     _, bf = refresh_for(p)
     dd_objs = [o for o in bf.outputs if o.get_block_name() == 'dropdown']
-    pl_objs = [o for o in bf.outputs if o.get_block_name() == 'plot']
+    pl_objs = [o for o in bf.outputs if o.get_block_name() == 'nativeplot']
     for d, pl in zip(dd_objs, pl_objs):
         draw = hist_fn("_hist_draw", pl._id)
         assert [d._id, "change"] in [list(t) for t in draw.targets]
-        fig = draw.fn(single_df, "mean_target_on_mask")
-        assert "(n=3)" in fig.axes[0].get_title()
-        assert draw.fn(None, "mean_target_on_mask") is None
+        upd = draw.fn(single_df, "mean_target_on_mask")
+        assert "(n=3)" in upd["title"] and upd["value"] is not None
+        assert draw.fn(None, "mean_target_on_mask")["value"] is None
 print("  OK")
 
 # NOTE: relies on Gradio 5.50 internals (gradio.state_holder.SessionState, process_api signature);
@@ -232,10 +232,10 @@ async def _narrowing_flow(p):
                                                     None, None, shown], state=ss, request=None)
     assert r["data"][1]["value"] != "mean_ratio_T_over_R", r["data"][1]
     dd1 = [o for o in bf.outputs if o.get_block_name() == 'dropdown'][1]
-    pl1 = [o for o in bf.outputs if o.get_block_name() == 'plot'][1]
+    pl1 = [o for o in bf.outputs if o.get_block_name() == 'nativeplot'][1]
     draw = hist_fn("_hist_draw", pl1._id)
     r = await demo.process_api(block_fn=draw, inputs=[_payload(single_df), "mean_ratio_T_over_R"], state=ss, request=None)
-    assert r["data"][0] is None, r["data"][0]
+    assert r["data"][0]["value"] is None, r["data"][0]
     r = await demo.process_api(block_fn=add, inputs=[_payload(single_df), "mean_target_whole", "mean_ratio_T_over_R",
                                                      None, None, shown], state=ss, request=None)
     assert r["data"][2] == {"visible": True, "__type__": "update"}, r["data"][2]  # slot 3 revealed
@@ -245,8 +245,8 @@ for p in PREFIXES:
     asyncio.run(_narrowing_flow(p))
 # _hist_draw with a non-numeric column (custom value) -> None, no exception
 _, bf = refresh_for("hist_int")
-pl0 = [o for o in bf.outputs if o.get_block_name() == 'plot'][0]
-assert hist_fn("_hist_draw", pl0._id).fn(single_df, "note") is None
+pl0 = [o for o in bf.outputs if o.get_block_name() == 'nativeplot'][0]
+assert hist_fn("_hist_draw", pl0._id).fn(single_df, "note")["value"] is None
 print("  OK")
 
 print("\nAll histogram UI tests passed")
