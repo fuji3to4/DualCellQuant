@@ -21,6 +21,7 @@ website:[DualCellQuant](https://dna00.bio.kyutech.ac.jp/dualcellquant/)
   - none / global percentile / global Otsu / per-cell percentile / per-cell Otsu
   - Optional restriction to the radial ROI (per label)
 - 📊 **Per-cell statistics**: AND(Target, Reference[, Radial]) → Mean/Sum per mask and per whole cell → Target/Reference ratio image and CSV export
+- 📈 Per-cell column histograms under each Step-by-Step result table (up to 4, choose columns from a dropdown)
 - 🖼️ Clear overlays with cell IDs and downloadable NumPy arrays for all masks
 - 🧹 Optional Preprocess: Background correction (Rolling ball) and Normalization (z-score, robust z, min-max, percentile)
   - Default: OFF

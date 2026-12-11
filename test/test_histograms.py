@@ -8,6 +8,8 @@ import pandas as pd
 
 from dualcellquant.histograms import (
     MAX_SLOTS,
+    MAX_BINS,
+    _hist_bins,
     column_histogram,
     default_column,
     numeric_columns,
@@ -38,6 +40,7 @@ assert list(d.columns) == list(df.columns)
 assert to_dataframe(None) is None and to_dataframe(pd.DataFrame()) is None
 assert to_dataframe({"headers": ["a"], "data": []}) is None
 assert numeric_columns(to_dataframe({"headers": ["label", "x"], "data": [[1, 2.0]]})) == ["x"]
+assert numeric_columns(pd.DataFrame({"flag": [True, False], "x": [1.0, 2.0]})) == ["x"]  # bool excluded
 assert "note" not in numeric_columns(d) and "area_cell_px" in numeric_columns(d)
 # histogram
 fig = column_histogram(df, "mean_target_on_mask")
@@ -49,4 +52,19 @@ assert fig0.axes[0].get_title() == "allnan (n=0)"
 assert len(fig0.axes[0].patches) == 0
 # empty table / missing column
 assert column_histogram(None, "x") is None and column_histogram(df, "missing") is None
+print("  OK")
+
+print("Test: bin count is capped (outlier must not explode 'auto' bins)")
+vals = np.concatenate([1 + 0.01 * np.arange(100), [1e6]])
+assert len(column_histogram(pd.DataFrame({"r": vals}), "r").axes[0].patches) <= MAX_BINS
+# force the over-cap path regardless of NumPy version (NumPy 1.26 gives ~millions here)
+_orig = np.histogram_bin_edges
+np.histogram_bin_edges = lambda a, bins=10, **kw: np.linspace(0, 1, 10001)
+try:
+    assert _hist_bins(vals) == MAX_BINS
+    assert len(column_histogram(pd.DataFrame({"r": vals}), "r").axes[0].patches) <= MAX_BINS
+finally:
+    np.histogram_bin_edges = _orig
+small = _hist_bins(np.array([1.0, 2.0, 3.0, 4.0]))
+assert not isinstance(small, int) and len(small) - 1 <= MAX_BINS
 print("  OK")

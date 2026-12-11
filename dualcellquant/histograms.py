@@ -55,6 +55,15 @@ def refresh_choice(current, choices, taken=()) -> str | None:
     return default_column(choices, taken)
 
 
+MAX_BINS = 200
+
+
+def _hist_bins(values):
+    """'auto' bin edges, or MAX_BINS if auto would exceed it (outliers can yield millions)."""
+    edges = np.histogram_bin_edges(values, "auto")
+    return MAX_BINS if len(edges) - 1 > MAX_BINS else edges
+
+
 def column_histogram(df, column) -> Figure | None:
     if df is None or df.empty or column not in df.columns:
         return None
@@ -63,7 +72,7 @@ def column_histogram(df, column) -> Figure | None:
     fig = Figure(figsize=(5, 3.2))
     ax = fig.add_subplot(1, 1, 1)
     if values.size:
-        ax.hist(values, bins="auto", color="#4C78A8", edgecolor="white")
+        ax.hist(values, bins=_hist_bins(values), color="#4C78A8", edgecolor="white")
     ax.set_title(f"{column} (n={values.size})")
     ax.set_xlabel(str(column))
     ax.set_ylabel("Cells")

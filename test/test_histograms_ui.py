@@ -196,6 +196,8 @@ for p in PREFIXES:
         assert draw.fn(None, "mean_target_on_mask") is None
 print("  OK")
 
+# NOTE: relies on Gradio 5.50 internals (gradio.state_holder.SessionState, process_api signature);
+# re-check if Gradio is upgraded.
 print("Test 7: a value outside narrowed choices never errors in Gradio's real preprocessing")
 import asyncio
 from gradio.state_holder import SessionState
