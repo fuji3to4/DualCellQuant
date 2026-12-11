@@ -102,6 +102,28 @@ def to_8bit_rgb(img: Image.Image | None) -> Image.Image | None:
         return Image.fromarray(gray, mode="L").convert("RGB")
     return img.convert("RGB")
 
+def conversion_notice(img: Image.Image | None) -> str | None:
+    """Notice shown under an input when to_8bit_rgb reduces its bit depth.
+
+    None when the image is None or already 8-bit (RGB, RGBA, L, ...), since
+    those keep their values.
+    """
+    if img is None:
+        return None
+    if img.mode.startswith("I;16"):
+        depth = "16-bit"
+    elif img.mode.startswith("I"):
+        depth = "32-bit integer"
+    elif img.mode == "F":
+        depth = "32-bit float"
+    else:
+        return None
+    return (
+        f"⚠️ {depth} image ({img.mode}) was converted to 8-bit RGB "
+        "(value × 255 / 65535; float images with max ≤ 1 use × 255). "
+        "Intensities are on the 0–255 scale; 65535 counts as saturated (255)."
+    )
+
 def pil_to_numpy_native(img: Image.Image) -> np.ndarray:
     arr = np.array(img)
     if arr.ndim == 3 and arr.shape[2] == 4:

@@ -21,13 +21,34 @@ from dualcellquant.histograms import build_histogram_panel
 from dualcellquant.profile_plots import build_profile_panel
 from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE, is_single, reference_bg_visible
 import dualcellquant as dcq
-from dualcellquant.core import to_8bit_rgb
+import hashlib
+from dualcellquant.core import to_8bit_rgb, conversion_notice
 
 
-def _to_8bit_input(img):
-    """Write an input image back as 8-bit RGB; no-op when already 8-bit RGB."""
+def _image_signature(img) -> str:
+    """Content signature used to recognise our own write-back of a converted image."""
+    a = np.asarray(img)
+    return hashlib.sha1(a.tobytes() + str(a.shape).encode()).hexdigest()
+
+
+def _to_8bit_input(img, last_sig):
+    """Write an input back as 8-bit RGB and show/hide its conversion notice.
+
+    Returns (image update, notice update, signature of the converted image).
+    The write-back of the converted image re-fires .change; recognising it by
+    signature keeps the notice instead of clearing it.
+    """
+    if img is None:
+        return gr.update(), gr.update(value="", visible=False), None
     converted = to_8bit_rgb(img)
-    return gr.update() if converted is None else converted
+    if converted is not None:
+        note = conversion_notice(img)
+        if note:
+            return converted, gr.update(value=note, visible=True), _image_signature(converted)
+        return converted, gr.update(value="", visible=False), None
+    if last_sig is not None and _image_signature(img) == last_sig:
+        return gr.update(), gr.update(), last_sig
+    return gr.update(), gr.update(value="", visible=False), None
 
 # localStorage key for settings persistence
 SETTINGS_KEY = "dcq_settings_v1"
@@ -168,8 +189,14 @@ def build_ui():
                                 
                         gr.Markdown("## Input Images")
                         with gr.Row():
-                            tgt = gr.Image(type="pil", label="Target image", image_mode=None, format="png", width=600)
-                            ref = gr.Image(type="pil", label="Reference image", image_mode=None, format="png", width=600)
+                            with gr.Column():
+                                tgt = gr.Image(type="pil", label="Target image", image_mode=None, format="png", width=600)
+                                tgt_8bit_note = gr.Markdown(visible=False, elem_id="tgt_8bit_note")
+                                tgt_8bit_sig = gr.State(None)
+                            with gr.Column():
+                                ref = gr.Image(type="pil", label="Reference image", image_mode=None, format="png", width=600)
+                                ref_8bit_note = gr.Markdown(visible=False, elem_id="ref_8bit_note")
+                                ref_8bit_sig = gr.State(None)
                         
 
                         with gr.Row():
@@ -717,11 +744,21 @@ def build_ui():
                     with gr.Column():
                         gr.Markdown("## Input Images")
                         with gr.Row():
-                            tgt_quick = gr.Image(type="pil", label="Target image", image_mode=None, format="png", width=600)
-                            ref_quick = gr.Image(type="pil", label="Reference image", image_mode=None, format="png", width=600)
+                            with gr.Column():
+                                tgt_quick = gr.Image(type="pil", label="Target image", image_mode=None, format="png", width=600)
+                                tgt_quick_8bit_note = gr.Markdown(visible=False, elem_id="tgt_quick_8bit_note")
+                                tgt_quick_8bit_sig = gr.State(None)
+                            with gr.Column():
+                                ref_quick = gr.Image(type="pil", label="Reference image", image_mode=None, format="png", width=600)
+                                ref_quick_8bit_note = gr.Markdown(visible=False, elem_id="ref_quick_8bit_note")
+                                ref_quick_8bit_sig = gr.State(None)
                         # Force inputs to 8-bit RGB by fixed bit-depth scaling (16-bit TIFs etc.)
-                        for _img_in in (tgt, ref, tgt_quick, ref_quick):
-                            _img_in.change(_to_8bit_input, _img_in, _img_in)
+                        for _img_in, _note, _sig in (
+                            (tgt, tgt_8bit_note, tgt_8bit_sig), (ref, ref_8bit_note, ref_8bit_sig),
+                            (tgt_quick, tgt_quick_8bit_note, tgt_quick_8bit_sig),
+                            (ref_quick, ref_quick_8bit_note, ref_quick_8bit_sig),
+                        ):
+                            _img_in.change(_to_8bit_input, [_img_in, _sig], [_img_in, _note, _sig])
                         with gr.Row():
                             with gr.Column(scale=1):
                                 examples_dual_q = gr.Examples(
