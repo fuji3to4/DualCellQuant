@@ -17,6 +17,7 @@ from dualcellquant import *
 from dualcellquant.ui_callbacks_stepbystep import create_stepbystep_callbacks
 from dualcellquant.ui_callbacks_radialprofile import create_radialprofile_callbacks
 from dualcellquant.ui_callbacks_roi import create_roi_callbacks
+from dualcellquant.histograms import build_histogram_panel
 from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE, is_single, reference_bg_visible
 import dualcellquant as dcq
 
@@ -281,6 +282,7 @@ def build_ui():
 
                         mask_tiff = gr.File(label="Download AND mask (TIFF)")
                         table = gr.Dataframe(label="Per-cell quantification", interactive=False, pinned_columns=1)
+                        build_histogram_panel(table, "hist_int")
                         csv_file = gr.File(label="Download CSV")
                         with gr.Row():
                             tgt_on_and_img = gr.Image(type="pil", label="Target on AND mask", width=600)
@@ -309,6 +311,7 @@ def build_ui():
                         # rad_lbl_tiff = gr.File(label="Download radial labels (label TIFF)")
                         rad_lbl_tiff=gr.State()
                         radial_table = gr.Dataframe(label="Radial per-cell quantification", interactive=False, pinned_columns=1)
+                        build_histogram_panel(radial_table, "hist_rad")
                         radial_csv = gr.File(label="Download radial CSV")
 
                         with gr.Row():
@@ -345,6 +348,7 @@ def build_ui():
                                 roi_ref_overlay = gr.Image(type="pil", label="Reference overlay (ROI ∩ Radial AND mask)", width=600)
                             roi_tiff = gr.File(label="Download ROI mask (TIFF)")
                             roi_table = gr.Dataframe(label="ROI per-cell quantification", interactive=False, pinned_columns=1, elem_id="roi_table")
+                            build_histogram_panel(roi_table, "hist_roi")
                             roi_csv = gr.File(label="Download ROI CSV")
                             with gr.Row():
                                 roi_tgt_on_and_img = gr.Image(type="pil", label="Target on ROI mask", width=600)

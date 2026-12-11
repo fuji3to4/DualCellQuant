@@ -69,3 +69,87 @@ def column_histogram(df, column) -> Figure | None:
     ax.set_ylabel("Cells")
     fig.tight_layout()
     return fig
+
+
+def build_histogram_panel(table, elem_prefix: str) -> dict:
+    """Create MAX_SLOTS (Column dropdown + histogram) slots under `table` and wire them.
+
+    Call inside the Blocks context where the panel should appear. Slot 0 is
+    always shown; "+" reveals the next hidden slot, "✕" hides slots 1..3.
+    All handlers are backend functions (see test/test_ui_event_wiring.py).
+    """
+    import gradio as gr
+
+    initial_shown = [i == 0 for i in range(MAX_SLOTS)]
+    slots, dropdowns, plots, close_btns = [], [], [], []
+    for row_start in range(0, MAX_SLOTS, 2):
+        with gr.Row():
+            for i in range(row_start, min(row_start + 2, MAX_SLOTS)):
+                with gr.Column(visible=(i == 0), elem_id=f"{elem_prefix}_slot{i}") as col:
+                    with gr.Row():
+                        dd = gr.Dropdown(label="Column", choices=[], value=None, interactive=True)
+                        if i >= 1:
+                            close_btns.append((i, gr.Button("✕", size="sm", scale=0, min_width=40)))
+                    plot = gr.Plot()
+                slots.append(col)
+                dropdowns.append(dd)
+                plots.append(plot)
+    add_btn = gr.Button(value="+ Add histogram", elem_id=f"{elem_prefix}_add", size="sm")
+    shown_state = gr.State(list(initial_shown))
+
+    def _hist_refresh(table_value, *args):
+        *values, shown = args
+        shown = list(shown or initial_shown)
+        df = to_dataframe(table_value)
+        choices = numeric_columns(df)
+        new = [v if (shown[i] and v in choices) else None for i, v in enumerate(values)]
+        for i in range(MAX_SLOTS):
+            if shown[i] and new[i] is None:
+                taken = [new[j] for j in range(MAX_SLOTS) if j != i and new[j] is not None]
+                new[i] = refresh_choice(values[i], choices, taken)
+        dd_updates = [gr.update(choices=choices, value=v) for v in new]
+        figs = [column_histogram(df, v) if (shown[i] and v is not None) else None
+                for i, v in enumerate(new)]
+        return (*dd_updates, *figs)
+
+    def _hist_draw(table_value, column):
+        return column_histogram(to_dataframe(table_value), column)
+
+    def _hist_add(table_value, *args):
+        *values, shown = args
+        shown = list(shown or initial_shown)
+        slot_upd = [gr.update() for _ in range(MAX_SLOTS)]
+        dd_upd = [gr.update() for _ in range(MAX_SLOTS)]
+        plot_upd = [gr.update() for _ in range(MAX_SLOTS)]
+        hidden = [i for i, s in enumerate(shown) if not s]
+        if hidden:
+            k = hidden[0]
+            df = to_dataframe(table_value)
+            choices = numeric_columns(df)
+            taken = [values[j] for j in range(MAX_SLOTS) if shown[j]]
+            col = default_column(choices, taken)
+            shown[k] = True
+            slot_upd[k] = gr.update(visible=True)
+            dd_upd[k] = gr.update(choices=choices, value=col)
+            plot_upd[k] = column_histogram(df, col)
+        return (*slot_upd, *dd_upd, *plot_upd, gr.update(visible=not all(shown)), shown)
+
+    def _make_close(i):
+        def _hist_close(shown):
+            shown = list(shown or initial_shown)
+            shown[i] = False
+            return gr.update(visible=False), gr.update(visible=True), shown
+        return _hist_close
+
+    table.change(_hist_refresh, inputs=[table, *dropdowns, shown_state],
+                 outputs=[*dropdowns, *plots])
+    for dd, plot in zip(dropdowns, plots):
+        dd.change(_hist_draw, inputs=[table, dd], outputs=plot)
+    add_btn.click(_hist_add, inputs=[table, *dropdowns, shown_state],
+                  outputs=[*slots, *dropdowns, *plots, add_btn, shown_state])
+    for i, btn in close_btns:
+        btn.click(_make_close(i), inputs=[shown_state],
+                  outputs=[slots[i], add_btn, shown_state])
+
+    return {"slots": slots, "dropdowns": dropdowns, "plots": plots,
+            "add": add_btn, "shown": shown_state}
