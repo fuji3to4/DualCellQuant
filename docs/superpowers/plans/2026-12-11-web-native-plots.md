@@ -17,6 +17,7 @@
 - No new `mode.change` handler (test_single_mode_ui Test 11 expects exactly one).
 - Gradio 5.50: no backend `.then()` after a JS-only dep; no `gr.State` in outputs of a JS-only dep. All new handlers are backend functions.
 - Dropdowns whose choices are refreshed use `allow_custom_value=True`, and handlers treat an unknown value as missing (lesson from histogram fix 69dfcbd).
+- Histogram panels keep their slot behaviour: only slot 1 shown by default; "+" reveals more (max 4); ✕ hides slots 2–4. (User reconfirmed: one chart by default.)
 - Histogram: NumPy `"auto"` edges, capped at `MAX_BINS = 200`, NaN/inf dropped; x = numeric bin centre; x title = column name; y title = `Cells`; title = `<column> (n=<count>)`; empty → empty chart, no error.
 - Radial data source: SG table when it has rows, else RAW table. Columns: `label`, `center_pct`, `mean_target`, `mean_reference` (Dual), `mean_ratio_T_over_R` (Dual).
 - Single vs Dual is read from the table: `mean_reference` missing or all-NaN → Single.
