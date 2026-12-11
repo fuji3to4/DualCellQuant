@@ -87,7 +87,10 @@ def build_histogram_panel(table, elem_prefix: str) -> dict:
             for i in range(row_start, min(row_start + 2, MAX_SLOTS)):
                 with gr.Column(visible=(i == 0), elem_id=f"{elem_prefix}_slot{i}") as col:
                     with gr.Row():
-                        dd = gr.Dropdown(label="Column", choices=[], value=None, interactive=True)
+                        # allow_custom_value: after a refresh narrows the choices, the frontend may
+                        # still send the old value; Gradio would reject it before our handler runs.
+                        dd = gr.Dropdown(label="Column", choices=[], value=None, interactive=True,
+                                         allow_custom_value=True)
                         if i >= 1:
                             close_btns.append((i, gr.Button("✕", size="sm", scale=0, min_width=40)))
                     plot = gr.Plot()
@@ -113,7 +116,10 @@ def build_histogram_panel(table, elem_prefix: str) -> dict:
         return (*dd_updates, *figs)
 
     def _hist_draw(table_value, column):
-        return column_histogram(to_dataframe(table_value), column)
+        df = to_dataframe(table_value)
+        if column not in numeric_columns(df):
+            return None
+        return column_histogram(df, column)
 
     def _hist_add(table_value, *args):
         *values, shown = args
@@ -126,7 +132,7 @@ def build_histogram_panel(table, elem_prefix: str) -> dict:
             k = hidden[0]
             df = to_dataframe(table_value)
             choices = numeric_columns(df)
-            taken = [values[j] for j in range(MAX_SLOTS) if shown[j]]
+            taken = [values[j] for j in range(MAX_SLOTS) if shown[j] and values[j] in choices]
             col = default_column(choices, taken)
             shown[k] = True
             slot_upd[k] = gr.update(visible=True)

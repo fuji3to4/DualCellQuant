@@ -196,4 +196,55 @@ for p in PREFIXES:
         assert draw.fn(None, "mean_target_on_mask") is None
 print("  OK")
 
+print("Test 7: a value outside narrowed choices never errors in Gradio's real preprocessing")
+import asyncio
+from gradio.state_holder import SessionState
+
+
+def _payload(df):
+    return {"headers": list(df.columns), "data": df.values.tolist(), "metadata": None}
+
+
+dual_df = single_df.assign(mean_ratio_T_over_R=[0.5, 0.6, 0.7])
+
+
+async def _narrowing_flow(p):
+    ss = SessionState(demo)
+    _, bf = refresh_for(p)
+    shown = [True, True, False, False]
+    # Dual table arrives, then the user puts slot 2 on the ratio column
+    await demo.process_api(block_fn=bf, inputs=[_payload(dual_df), None, None, None, None, shown],
+                           state=ss, request=None)
+    # gr.State inputs come from the session, so reveal slot 2 with "+" in this session
+    add = hist_fn("_hist_add", by_elem[f"{p}_add"])
+    r = await demo.process_api(block_fn=add, inputs=[_payload(dual_df), "mean_target_whole", None, None, None, shown],
+                               state=ss, request=None)
+    assert r["data"][1] == {"visible": True, "__type__": "update"}, r["data"][1]
+    await demo.process_api(block_fn=bf, inputs=[_payload(dual_df), "mean_target_whole", "mean_ratio_T_over_R",
+                                                None, None, shown], state=ss, request=None)
+    # Single table narrows the choices (no ratio column)
+    r = await demo.process_api(block_fn=bf, inputs=[_payload(single_df), "mean_target_whole", "mean_ratio_T_over_R",
+                                                    None, None, shown], state=ss, request=None)
+    # the frontend still sends the old value (dd.change / a later table change)
+    r = await demo.process_api(block_fn=bf, inputs=[_payload(single_df), "mean_target_whole", "mean_ratio_T_over_R",
+                                                    None, None, shown], state=ss, request=None)
+    assert r["data"][1]["value"] != "mean_ratio_T_over_R", r["data"][1]
+    dd1 = [o for o in bf.outputs if o.get_block_name() == 'dropdown'][1]
+    pl1 = [o for o in bf.outputs if o.get_block_name() == 'plot'][1]
+    draw = hist_fn("_hist_draw", pl1._id)
+    r = await demo.process_api(block_fn=draw, inputs=[_payload(single_df), "mean_ratio_T_over_R"], state=ss, request=None)
+    assert r["data"][0] is None, r["data"][0]
+    r = await demo.process_api(block_fn=add, inputs=[_payload(single_df), "mean_target_whole", "mean_ratio_T_over_R",
+                                                     None, None, shown], state=ss, request=None)
+    assert r["data"][2] == {"visible": True, "__type__": "update"}, r["data"][2]  # slot 3 revealed
+
+
+for p in PREFIXES:
+    asyncio.run(_narrowing_flow(p))
+# _hist_draw with a non-numeric column (custom value) -> None, no exception
+_, bf = refresh_for("hist_int")
+pl0 = [o for o in bf.outputs if o.get_block_name() == 'plot'][0]
+assert hist_fn("_hist_draw", pl0._id).fn(single_df, "note") is None
+print("  OK")
+
 print("\nAll histogram UI tests passed")
