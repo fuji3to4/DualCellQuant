@@ -1,5 +1,5 @@
 """Pure helpers that turn a radial profile table into long-format frames
-for gr.LinePlot. No Gradio import here."""
+for gr.LinePlot. Gradio is imported only inside the UI builder functions."""
 from __future__ import annotations
 
 import pandas as pd
@@ -79,3 +79,66 @@ def profile_frames(df, cell: str) -> dict:
     for chart, col in keys:
         res[chart] = _frame(df, col, names)
     return res
+
+
+def _selected_cell(df, cell) -> str:
+    """`cell` when it is one of the table's choices, else All."""
+    cell = str(cell).strip() if cell is not None else ALL
+    return cell if cell in cell_choices(df) else ALL
+
+
+def _chart_titles(cell: str) -> tuple:
+    if cell == ALL:
+        return "Target (all cells)", "Reference (all cells)", "T/R (all cells)"
+    return f"Cell {cell}: intensity", f"Cell {cell}: T/R", None
+
+
+def profile_chart_updates(raw, sg, cell, show_ratio) -> list:
+    """gr.update for the 3 LinePlots; the ratio chart also follows `show_ratio`."""
+    import gradio as gr
+
+    df = pick_profile_table(raw, sg)
+    cell = _selected_cell(df, cell)
+    frames = profile_frames(df, cell)
+    ratio_chart = "chart3" if cell == ALL else "chart2"
+    out = []
+    for key, title in zip(("chart1", "chart2", "chart3"), _chart_titles(cell)):
+        frame = frames[key]
+        visible = frame is not None and (key != ratio_chart or bool(show_ratio))
+        out.append(gr.update(value=frame, visible=visible, title=title))
+    return out
+
+
+def build_profile_panel(raw_table, sg_table, show_ratio, elem_prefix: str) -> dict:
+    """Cell dropdown + 3 LinePlots drawn from the SG table (else RAW) and wired.
+
+    Call inside the Blocks context where the panel should appear. All handlers
+    are backend functions (see test/test_ui_event_wiring.py).
+    """
+    import gradio as gr
+
+    # allow_custom_value: after a refresh narrows the choices, the frontend may
+    # still send the old value; Gradio would reject it before our handler runs.
+    cell_dd = gr.Dropdown([ALL], value=ALL, label="Cell", allow_custom_value=True,
+                          interactive=True, elem_id=f"{elem_prefix}_cell")
+    charts = [
+        gr.LinePlot(x="center_pct", y="value", color="series", x_title="Radius (%)",
+                    height=300, elem_id=f"{elem_prefix}_chart{i}")
+        for i in (1, 2, 3)
+    ]
+
+    def _prof_refresh(raw_value, sg_value, cell, ratio):
+        df = pick_profile_table(raw_value, sg_value)
+        cell = _selected_cell(df, cell)
+        dd = gr.update(choices=cell_choices(df), value=cell)
+        return (dd, *profile_chart_updates(raw_value, sg_value, cell, ratio))
+
+    def _prof_redraw(raw_value, sg_value, cell, ratio):
+        return tuple(profile_chart_updates(raw_value, sg_value, cell, ratio))
+
+    inputs = [raw_table, sg_table, cell_dd, show_ratio]
+    gr.on([raw_table.change, sg_table.change], _prof_refresh, inputs=inputs,
+          outputs=[cell_dd, *charts])
+    gr.on([cell_dd.change, show_ratio.change], _prof_redraw, inputs=inputs, outputs=charts)
+
+    return {"cell": cell_dd, "charts": charts}

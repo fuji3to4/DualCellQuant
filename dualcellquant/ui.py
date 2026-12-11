@@ -18,6 +18,7 @@ from dualcellquant.ui_callbacks_stepbystep import create_stepbystep_callbacks
 from dualcellquant.ui_callbacks_radialprofile import create_radialprofile_callbacks
 from dualcellquant.ui_callbacks_roi import create_roi_callbacks
 from dualcellquant.histograms import build_histogram_panel
+from dualcellquant.profile_plots import build_profile_panel
 from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE, is_single, reference_bg_visible
 import dualcellquant as dcq
 
@@ -418,7 +419,9 @@ def build_ui():
                             profile_show_ratio = gr.Checkbox(value=True, label="Show T/R ratio curve")
                             run_prof_single_btn = gr.Button("Changed label, update profile",)
                             
-                            profile_plot = gr.Image(type="pil", label="Radial profile (3-col grid)", width=900, elem_id="profile_plot")
+                            build_profile_panel(profile_table_raw, profile_table_sg, profile_show_ratio, "prof")
+                            with gr.Accordion("Figure (PNG, with error bars & peaks)", open=False):
+                                profile_plot = gr.Image(type="pil", label="Radial profile (3-col grid)", width=900, elem_id="profile_plot")
                             
                             with gr.Column(elem_id="peak_section") as peak_section:
                                 gr.Markdown("## 6. Radial Peak Difference Analysis")
@@ -820,6 +823,9 @@ def build_ui():
                                 quant_table_q=gr.State()
                                 quant_csv_q=gr.State()
                         
+                        # Created here (rendered in "Profile Data" below) so the chart panel can listen to them.
+                        profile_table_q_raw = gr.Dataframe(label="Radial profile (RAW)", interactive=False, pinned_columns=1, render=False)
+                        profile_table_q_sg = gr.Dataframe(label="Radial profile (SG-applied)", interactive=False, pinned_columns=1, render=False)
                         with gr.Tabs():
 
                             with gr.TabItem("📈 Profile Plot"):
@@ -830,15 +836,17 @@ def build_ui():
                                 prof_show_err_q = gr.Checkbox(value=True, label="Show error bars")
                                 profile_show_ratio_q = gr.Checkbox(value=True, label="Show T/R ratio curve")
                                 run_prof_single_btn_q = gr.Button("Redraw (no peaks)")
-                                profile_plot_q = gr.Image(type="pil", label="Radial intensity profile (3-col grid)", width=900)
+                                build_profile_panel(profile_table_q_raw, profile_table_q_sg, profile_show_ratio_q, "prof_q")
+                                with gr.Accordion("Figure (PNG, with error bars & peaks)", open=False):
+                                    profile_plot_q = gr.Image(type="pil", label="Radial intensity profile (3-col grid)", width=900)
                             
                             with gr.TabItem("📋 Profile Data"):
                                 with gr.Tabs():
                                     with gr.TabItem("RAW"):
-                                        profile_table_q_raw = gr.Dataframe(label="Radial profile (RAW)", interactive=False, pinned_columns=1)
+                                        profile_table_q_raw.render()
                                         profile_csv_q = gr.File(label="Download RAW profile CSV")
                                     with gr.TabItem("SG (smoothed)"):
-                                        profile_table_q_sg = gr.Dataframe(label="Radial profile (SG-applied)", interactive=False, pinned_columns=1)
+                                        profile_table_q_sg.render()
                                         profile_csv_q_sg = gr.File(label="Download SG profile CSV")
                         
                         peak_heading_q = gr.Markdown("## ⚡ Peak Difference Analysis")
