@@ -10,7 +10,8 @@ import pandas as pd
 import numpy as np
 
 from dualcellquant import *
-from dualcellquant.mode import effective_reference, is_single
+from dualcellquant.mode import effective_reference, is_single, require_reference, reference_bg_visible
+from dualcellquant.visualization import apply_sg_to_profile_df
 
 
 def create_radialprofile_callbacks(components):
@@ -332,7 +333,8 @@ def create_radialprofile_callbacks(components):
             
             # Step 6 is manual (peak analysis button)
             progress.append(f"✅ Step 5/5: Analysis complete! Found {lab_count} cells.")
-            progress.append("\n💡 Tip: Use 'Peak Analysis' tab to compute peak differences")
+            if not single:
+                progress.append("\n💡 Tip: Use 'Peak Analysis' tab to compute peak differences")
             
             yield (
                 "\n".join(progress),
@@ -391,11 +393,12 @@ def create_radialprofile_callbacks(components):
                               sg_w, sg_p,
                               cache_df, cache_csv, cache_plot, cache_params, peak_df, mode=None):
         """Redraw profile grid (apply SG), and generate SG-smoothed table. Uses cache when possible."""
+        require_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         # Always ignore any previously computed peaks for a pure redraw
         peak_df = None
         if masks is None:
-            return None, None, None, cache_df, cache_csv, cache_plot, cache_params
+            return None, None, None, None, None, cache_df, cache_csv, cache_plot, cache_params
         
         bgm = str(bg_mode)
         mt = float(bg_t) if (bg_en and bgm == "manual") else None
@@ -443,7 +446,7 @@ def create_radialprofile_callbacks(components):
                 labels=label_list_now, cols=3, tile_width=700, title_suffix=title_suffix
             )
             # Build SG-smoothed table from cache
-            df_sg = _apply_sg_to_profile_df(cache_df, int(sg_w), int(sg_p))
+            df_sg = apply_sg_to_profile_df(cache_df, int(sg_w), int(sg_p))
             tmp_csv_sg = tempfile.NamedTemporaryFile(delete=False, suffix="_radial_profile_sg.csv"); df_sg.to_csv(tmp_csv_sg.name, index=False)
             return cache_df, cache_csv, df_sg, tmp_csv_sg.name, grid_img, cache_df, cache_csv, grid_img, cache_params
 
@@ -468,7 +471,7 @@ def create_radialprofile_callbacks(components):
             labels=label_list_now, cols=3, tile_width=700, title_suffix=title_suffix
         )
         # Build SG-smoothed table
-        df_sg = _apply_sg_to_profile_df(df_all, int(sg_w), int(sg_p))
+        df_sg = apply_sg_to_profile_df(df_all, int(sg_w), int(sg_p))
         tmp_csv_sg = tempfile.NamedTemporaryFile(delete=False, suffix="_radial_profile_sg.csv"); df_sg.to_csv(tmp_csv_sg.name, index=False)
         return df_all, csv_all, df_sg, tmp_csv_sg.name, grid_img, df_all, csv_all, grid_img, cur_params
     
@@ -552,65 +555,18 @@ def create_radialprofile_callbacks(components):
         outputs=[peak_diff_table_q, peak_diff_csv_q, profile_plot_q, peak_diff_state_q],
     )
 
-    # Helper: Apply SG smoothing per label to means for Quick tab as well
-    def _apply_sg_to_profile_df(df: pd.DataFrame, sg_w: int, sg_p: int) -> pd.DataFrame:
-        try:
-            if df is None or df.empty:
-                return df
-            if sg_w is None or int(sg_w) < 3:
-                return df.copy()
-            def _smooth_group(g: pd.DataFrame) -> pd.DataFrame:
-                g = g.sort_values('center_pct').copy()
-                from scipy.signal import savgol_filter as _sg
-                def _smooth_arr(a: np.ndarray) -> np.ndarray:
-                    a = a.astype(float)
-                    n = a.size
-                    if n < 3 or int(sg_w) < 3:
-                        return a
-                    w = int(sg_w)
-                    if w > n:
-                        w = n if (n % 2 == 1) else n - 1
-                    if w % 2 == 0:
-                        w -= 1
-                    p = min(int(sg_p), max(1, w - 1))
-                    if w < 3:
-                        return a
-                    # NaN-safe via simple interpolation
-                    m = np.isfinite(a)
-                    if m.sum() >= 2:
-                        af = a.copy(); af[~m] = np.interp(np.flatnonzero(~m), np.flatnonzero(m), a[m])
-                    else:
-                        af = a
-                    try:
-                        return _sg(af, window_length=w, polyorder=p, mode='interp')
-                    except Exception:
-                        return a
-                g['mean_target'] = _smooth_arr(g['mean_target'].to_numpy(dtype=float))
-                g['mean_reference'] = _smooth_arr(g['mean_reference'].to_numpy(dtype=float))
-                if 'mean_ratio_T_over_R' in g.columns:
-                    g['mean_ratio_T_over_R'] = _smooth_arr(g['mean_ratio_T_over_R'].to_numpy(dtype=float))
-                return g
-            # Avoid FutureWarning from pandas GroupBy.apply including grouping columns
-            parts = []
-            for _, g in df.groupby('label', sort=False):
-                parts.append(_smooth_group(g))
-            out = pd.concat(parts, ignore_index=True) if parts else df.copy()
-            return out
-        except Exception:
-            return df.copy()
-
     # Toggle BG control visibility based on mode (parity with Step-by-Step)
-    def _pp_bg_mode_changed_q(mode: str):
-        m = (mode or "rolling").lower()
+    def _pp_bg_mode_changed_q(bg_mode: str, mode=None):
+        m = (bg_mode or "rolling").lower()
         return (
             gr.update(visible=(m == "rolling")),
             gr.update(visible=(m == "dark_subtract")),
             gr.update(visible=(m in ("manual", "dark_subtract"))),
-            gr.update(visible=(m in ("manual", "dark_subtract"))),
+            gr.update(visible=reference_bg_visible(bg_mode, mode)),
         )
 
     pp_bg_mode_q.change(
         fn=_pp_bg_mode_changed_q,
-        inputs=[pp_bg_mode_q],
+        inputs=[pp_bg_mode_q, mode],
         outputs=[pp_bg_radius_q, pp_dark_pct_q, bak_tar_q, bak_ref_q],
     )

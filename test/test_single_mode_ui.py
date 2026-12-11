@@ -107,7 +107,7 @@ s = _prof(tgt_img, ref_img, masks, *pargs, d[5], d[6], d[7], d[8], None, "Whole 
 assert "mean_reference" not in s[0].columns, "Dual cache must not be reused in Single"
 assert s[8].get("mode") == "Single"
 # SG smoothing still applied to the Target curve in Single
-assert not np.allclose(s[2]["mean_target"].to_numpy(float), s[0]["mean_target"].to_numpy(float))
+assert not np.allclose(s[2]["mean_target"].to_numpy(float), s[0]["mean_target"].to_numpy(float), equal_nan=True)
 print("  OK")
 
 print("Test 6: Single radial step skips the Reference")
@@ -197,13 +197,14 @@ print("  OK")
 print("Test 12: _apply_mode_visibility hides in Single, shows in Dual, relabels")
 _vis = get_fn("_apply_mode_visibility", UI_MOD)
 vis_bf = next(f for f in fns if f.fn is _vis)
-single_u, dual_u = _vis("Single"), _vis("Dual")
+BG0 = ("dark_subtract", "dark_subtract")  # default BG methods of both tabs
+single_u, dual_u = _vis("Single", *BG0), _vis("Dual", *BG0)
 assert len(single_u) == len(dual_u) == len(vis_bf.outputs)
 s_vis = [u['visible'] for u in single_u if 'visible' in u]
 d_vis = [u['visible'] for u in dual_u if 'visible' in u]
 assert len(s_vis) >= 20 and not any(s_vis), s_vis
 assert len(d_vis) == len(s_vis) and all(d_vis)
-assert all(u['visible'] for u in _vis(None) if 'visible' in u), "None means Dual"
+assert all(u['visible'] for u in _vis(None, *BG0) if 'visible' in u), "None means Dual"
 apply_btn = next(o for o in vis_bf.outputs if getattr(o, 'value', None) == "2. Apply Target & Reference masks")
 i_btn = vis_bf.outputs.index(apply_btn)
 assert single_u[i_btn]['value'] == "2. Apply Target mask"
@@ -231,6 +232,94 @@ saves = [d for d in deps_ if not d.get('backend_fn') and d['inputs'] == [mode_id
 assert len(saves) == 1, len(saves)
 resets = [d for d in deps_ if not d.get('backend_fn') and mode_id in d['outputs'] and 'removeItem' in (d.get('js') or '')]
 assert len(resets) == 1
+print("  OK")
+
+print("Test 15: Radial Profile tab SG table is smoothed in Single (shared SG helper)")
+assert not np.allclose(ds[2]["mean_target"].to_numpy(float), ds[0]["mean_target"].to_numpy(float), equal_nan=True), \
+    "Single SG table must differ from RAW"
+assert np.allclose(ds[2]["std_target"].to_numpy(float), ds[0]["std_target"].to_numpy(float), equal_nan=True) \
+    if "std_target" in ds[0].columns else True
+# Dual SG table unchanged: target/reference both smoothed
+assert not np.allclose(dd[2]["mean_reference"].to_numpy(float), dd[0]["mean_reference"].to_numpy(float), equal_nan=True)
+from dualcellquant.visualization import apply_sg_to_profile_df
+assert apply_sg_to_profile_df(ds[0], 5, 2).equals(ds[2])
+assert apply_sg_to_profile_df(dd[0], 5, 2).equals(dd[2])
+print("  OK")
+
+print("Test 16: Reference BG box visibility = BG-method rule AND not Single")
+_bgi = get_fn("_pp_bg_mode_changed_int")
+_bgq = get_fn("_pp_bg_mode_changed_q", RAD_MOD)
+for bf_name, fn_, n_ref in (("_pp_bg_mode_changed_int", _bgi, 3), ("_pp_bg_mode_changed_q", _bgq, 3)):
+    bf_ = next(f for f in fns if f.fn is fn_)
+    assert bf_.inputs[-1]._id == mode_id, bf_name
+    for bgm in ("rolling", "dark_subtract", "manual"):
+        old_rule = bgm in ("manual", "dark_subtract")
+        d_u = fn_(bgm, "Dual")
+        assert d_u[n_ref]["visible"] is old_rule, (bf_name, bgm)
+        assert d_u[2]["visible"] is old_rule, (bf_name, bgm)  # Target BG box unchanged
+        assert fn_(bgm, None)[n_ref]["visible"] is old_rule
+        s_u = fn_(bgm, "Single")
+        assert s_u[n_ref]["visible"] is False, (bf_name, bgm)
+        assert s_u[2]["visible"] is old_rule, "Target BG box ignores the mode"
+        # everything except the Reference box matches Dual
+        assert [u for i, u in enumerate(s_u) if i != n_ref] == [u for i, u in enumerate(d_u) if i != n_ref]
+# mode.change reads both BG methods and sets bak_ref/bak_ref_q accordingly
+bak_ref_c = next(o for o in vis_bf.outputs if getattr(o, 'label', None) == "Reference background")
+bak_ref_q_c = next(o for o in vis_bf.outputs if getattr(o, 'label', None) == "Ref BG")
+bg_ids = {c['id'] for c in cfg['components'] if c.get('props', {}).get('label') == 'BG method'}
+assert len(bg_ids) == 2 and set(i._id for i in vis_bf.inputs[1:]) == bg_ids and vis_bf.inputs[0]._id == mode_id
+i_r, i_q = vis_bf.outputs.index(bak_ref_c), vis_bf.outputs.index(bak_ref_q_c)
+for bgm in ("manual", "dark_subtract", "rolling"):
+    u = _vis("Single", bgm, bgm)
+    assert u[i_r]["visible"] is False and u[i_q]["visible"] is False, bgm
+# Single -> Dual with rolling keeps the Reference box hidden (pre-change rule for rolling)
+u = _vis("Dual", "rolling", "rolling")
+assert u[i_r]["visible"] is False and u[i_q]["visible"] is False
+u = _vis("Dual", "manual", "rolling")
+assert u[i_r]["visible"] is True and u[i_q]["visible"] is False
+u = _vis("Dual", "rolling", "dark_subtract")
+assert u[i_r]["visible"] is False and u[i_q]["visible"] is True
+print("  OK")
+
+print("Test 17: Dual without a Reference raises the readable error in every callback family")
+ROI_MOD = "dualcellquant.ui_callbacks_roi"
+_rprof = get_fn("_radial_profile_cb")
+_build = get_fn("_on_build", ROI_MOD)
+cases = {
+    "integrate": (_integ, (tgt_img, None, masks, tmask, None, *common_off, None, None, "Dual")),
+    "radial": (_rad, (tgt_img, None, masks, 0.0, 150.0, 0, tmask, None, "gray", "gray", 1.0, 1.0,
+                      False, "dark_subtract", 50, 5.0, False, "min-max", 0.0, 0.0, 1e-6, "Whole image", None, None, "Dual")),
+    "profile": (_rprof, (tgt_img, None, masks, *pargs, "Whole image", "Dual")),
+    "profile_single_or_all": (_prof, (tgt_img, None, masks, *pargs, None, None, None, None, None, "Whole image", "Dual")),
+    "roi_build": (_build, (tgt_img, None, masks, 0, 0, 19, 19, 0.0, 150.0, 0, tmask, None, "gray", "gray", 1.0, 1.0,
+                           False, "dark_subtract", 50, 5.0, False, "min-max", 0.0, 0.0, 1e-6, "Whole image", None, None, "Dual")),
+    "radial_tab_profile": (_upd, (tgt_img, None, masks, *uargs, None, None, None, None, None, "Dual")),
+}
+for name_, (fn_, a_) in cases.items():
+    try:
+        fn_(*a_)
+        assert False, "expected ValueError: " + name_
+    except ValueError as e:
+        assert "Please upload a reference image (or switch to Single mode)." in str(e), (name_, e)
+# Single with no Reference still runs
+assert _rprof(tgt_img, None, masks, *pargs, "Whole image", "Single")[0] is not None
+assert _build(tgt_img, None, masks, 0, 0, 19, 19, 0.0, 150.0, 0, tmask, None, "gray", "gray", 1.0, 1.0,
+              False, "dark_subtract", 50, 5.0, False, "min-max", 0.0, 0.0, 1e-6, "Whole image", None, None, "Single")[3] is not None
+print("  OK")
+
+print("Test 18: Radial tab profile with no masks returns one value per output")
+upd_bf = next(f for f in fns if f.fn is _upd)
+r0 = _upd(tgt_img, ref_img, None, *uargs, "c_df", "c_csv", "c_plot", "c_params", None, "Dual")
+assert len(r0) == len(upd_bf.outputs) == 9, len(r0)
+assert r0[:5] == (None,) * 5 and r0[5:] == ("c_df", "c_csv", "c_plot", "c_params")
+print("  OK")
+
+print("Test 19: Radial tab Peak Analysis tip only in Dual")
+core.get_model = lambda use_gpu=False: _M()
+o_s = list(_quick(tgt_img, ref_img, *qargs, "Single"))[-1]
+assert "Peak Analysis" not in o_s[0], o_s[0]
+o_d = list(_quick(tgt_img, ref_img, *qargs, "Dual"))[-1]
+assert "Peak Analysis" in o_d[0], o_d[0]
 print("  OK")
 
 print("\nAll Single mode UI tests passed")

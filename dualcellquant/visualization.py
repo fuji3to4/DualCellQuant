@@ -81,6 +81,57 @@ def _savgol_nan_safe(y: np.ndarray, window_length: int, polyorder: int) -> np.nd
     return a
 
 
+def apply_sg_to_profile_df(df: pd.DataFrame, sg_w: int, sg_p: int) -> pd.DataFrame:
+    """SG-smooth the per-label mean curves of a radial profile table.
+
+    Smooths mean_target / mean_reference / mean_ratio_T_over_R where present
+    (Single-mode profiles have only mean_target); SEM/STD/counts stay RAW.
+    Shared by the Step-by-Step and Radial Profile tabs.
+    """
+    try:
+        if df is None or df.empty:
+            return df
+        if sg_w is None or int(sg_w) < 3:
+            return df.copy()
+        from scipy.signal import savgol_filter as _sg
+
+        def _smooth_arr(a: np.ndarray) -> np.ndarray:
+            a = a.astype(float)
+            n = a.size
+            if n < 3:
+                return a
+            w = int(sg_w)
+            if w > n:
+                w = n if (n % 2 == 1) else n - 1
+            if w % 2 == 0:
+                w -= 1
+            p = min(int(sg_p), max(1, w - 1))
+            if w < 3:
+                return a
+            # NaN-safe via simple interpolation
+            m = np.isfinite(a)
+            if m.sum() >= 2:
+                af = a.copy(); af[~m] = np.interp(np.flatnonzero(~m), np.flatnonzero(m), a[m])
+            else:
+                af = a
+            try:
+                return _sg(af, window_length=w, polyorder=p, mode='interp')
+            except Exception:
+                return a
+
+        def _smooth_group(g: pd.DataFrame) -> pd.DataFrame:
+            g = g.sort_values('center_pct').copy()
+            for col in ('mean_target', 'mean_reference', 'mean_ratio_T_over_R'):
+                if col in g.columns:
+                    g[col] = _smooth_arr(g[col].to_numpy(dtype=float))
+            return g
+
+        # Avoid FutureWarning from pandas GroupBy.apply including grouping columns
+        parts = [_smooth_group(g) for _, g in df.groupby('label', sort=False)]
+        return pd.concat(parts, axis=0, ignore_index=True) if parts else df.copy()
+    except Exception:
+        return df.copy()
+
 
 def _load_font(point_size: int) -> ImageFont.ImageFont:
     candidates = [

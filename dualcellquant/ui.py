@@ -17,7 +17,7 @@ from dualcellquant import *
 from dualcellquant.ui_callbacks_stepbystep import create_stepbystep_callbacks
 from dualcellquant.ui_callbacks_radialprofile import create_radialprofile_callbacks
 from dualcellquant.ui_callbacks_roi import create_roi_callbacks
-from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE, is_single
+from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE, is_single, reference_bg_visible
 import dualcellquant as dcq
 
 # localStorage key for settings persistence
@@ -1117,12 +1117,12 @@ def build_ui():
         hidden_in_single = [
             # Step-by-Step
             ref, seg_source, ref_mask_col, ref_mask_out_col,
-            bak_ref, ratio_eps, int_ref_col, ref_on_and_img, ratio_img,
+            ratio_eps, int_ref_col, ref_on_and_img, ratio_img,
             rad_ref_col, radial_ref_on_and_img, radial_ratio_img,
             roi_ref_select_img, roi_ref_overlay, roi_ref_on_and_img, roi_ratio_img,
             profile_show_ratio, peak_section,
             # Radial Profile
-            ref_quick, seg_source_q, ref_mask_col_q, bak_ref_q, ratio_eps_q,
+            ref_quick, seg_source_q, ref_mask_col_q, ratio_eps_q,
             integrate_ref_overlay_q, profile_show_ratio_q, peak_heading_q, peak_section_q,
         ]
         # (component, attribute, Single text); the Dual text is the component's own.
@@ -1142,16 +1142,20 @@ def build_ui():
         ]
         single_labels = [(c, attr, s_txt, getattr(c, attr)) for c, attr, s_txt in single_labels]
 
-        def _apply_mode_visibility(mode_value):
+        # The Reference BG boxes also depend on each tab's BG method (same rule as the
+        # pp_bg_mode(_q).change handlers), so both controllers always agree.
+        def _apply_mode_visibility(mode_value, bg_mode_value, bg_mode_q_value):
             single = is_single(mode_value)
             vis = [gr.update(visible=not single) for _ in hidden_in_single]
+            bak_vis = [gr.update(visible=reference_bg_visible(bg_mode_value, mode_value)),
+                       gr.update(visible=reference_bg_visible(bg_mode_q_value, mode_value))]
             labels = [gr.update(**{attr: s_txt if single else d_txt}) for _, attr, s_txt, d_txt in single_labels]
-            return vis + labels
+            return vis + bak_vis + labels
 
         mode.change(
             fn=_apply_mode_visibility,
-            inputs=[mode],
-            outputs=hidden_in_single + [c for c, *_ in single_labels],
+            inputs=[mode, pp_bg_mode, pp_bg_mode_q],
+            outputs=hidden_in_single + [bak_ref, bak_ref_q] + [c for c, *_ in single_labels],
         )
     
     return demo

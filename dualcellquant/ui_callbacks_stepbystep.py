@@ -21,16 +21,8 @@ from dualcellquant.core import (
     build_selection_mask, format_mask_mean_stats, format_array_mask_mean_stats, saturation_mask, saturation_union,
     preprocess_for_processing, dark_region_mask,
 )
-from dualcellquant.mode import effective_reference, is_single
-
-
-_NEED_REF_MSG = "Please upload a reference image (or switch to Single mode)."
-
-
-def _require_dual_reference(mode, ref_img):
-    """Dual must not silently run Single-style when no Reference is uploaded."""
-    if not is_single(mode) and ref_img is None:
-        raise ValueError(_NEED_REF_MSG)
+from dualcellquant.mode import effective_reference, is_single, require_reference, reference_bg_visible
+from dualcellquant.visualization import apply_sg_to_profile_df
 
 
 def _require_ref_mask(ref_img, ref_mask):
@@ -175,7 +167,7 @@ def create_stepbystep_callbacks(components):
     
     # Segmentation
     def _run_seg(tgt_img, ref_img, seg_source, seg_chan, diameter, flow_th, cellprob_th, use_gpu, drop_edge, mode=None):
-        _require_dual_reference(mode, ref_img)
+        require_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         # Align behavior with Quick tab: allow mild border contact but drop largely truncated cells
         ov, seg_tif, mask_viz, masks = run_segmentation(
@@ -245,6 +237,7 @@ def create_stepbystep_callbacks(components):
     
     # Radial mask
     def _radial_and_quantify(tgt_img, ref_img, masks, rin, rout, mino, tmask, rmask, tchan, rchan, pw, ph, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None, mode=None):
+        require_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         if ref_img is None:
             rmask = r_sat = None  # ignore Step-2 Reference state left from a Dual run
@@ -276,6 +269,7 @@ def create_stepbystep_callbacks(components):
     
     # Radial profile
     def _radial_profile_cb(tgt_img, ref_img, masks, tchan, rchan, s, e, wsize, wstep, smoothing, show_err, show_ratio, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, sg_w, sg_p, dark_region, mode=None):
+        require_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         bgm = str(bg_mode)
         mt = float(man_t) if (bg_en and bgm == "manual") else None
@@ -344,6 +338,7 @@ def create_stepbystep_callbacks(components):
             return False
 
     def _radial_profile_single_or_all_cb(tgt_img, ref_img, masks, tchan, rchan, s, e, wsize, wstep, smoothing, show_err, show_ratio, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, sg_w, sg_p, cache_df, cache_csv, cache_plot, cache_params, peak_df, dark_region, mode=None):
+        require_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         bgm = str(bg_mode)
         mt = float(man_t) if (bg_en and bgm == "manual") else None
@@ -380,7 +375,7 @@ def create_stepbystep_callbacks(components):
                 cache_df, peak_df, window_bins=int(smoothing), sg_window=int(sg_w), sg_poly=int(sg_p),
                 show_errorbars=bool(show_err), show_ratio=bool(show_ratio), labels=label_list_now, cols=3, tile_width=700, title_suffix=title_suffix
             )
-            df_sg = _apply_sg_to_profile_df(cache_df, int(sg_w), int(sg_p))
+            df_sg = apply_sg_to_profile_df(cache_df, int(sg_w), int(sg_p))
             tmp_csv_sg = tempfile.NamedTemporaryFile(delete=False, suffix="_radial_profile_sg.csv"); df_sg.to_csv(tmp_csv_sg.name, index=False)
             return cache_df, cache_csv, df_sg, tmp_csv_sg.name, grid_img, cache_df, cache_csv, grid_img, cur_params
 
@@ -402,7 +397,7 @@ def create_stepbystep_callbacks(components):
             df_all, peak_df, window_bins=int(smoothing), sg_window=int(sg_w), sg_poly=int(sg_p),
             show_errorbars=bool(show_err), show_ratio=bool(show_ratio), labels=label_list_now, cols=3, tile_width=700, title_suffix=title_suffix
         )
-        df_sg = _apply_sg_to_profile_df(df_all, int(sg_w), int(sg_p))
+        df_sg = apply_sg_to_profile_df(df_all, int(sg_w), int(sg_p))
         tmp_csv_sg = tempfile.NamedTemporaryFile(delete=False, suffix="_radial_profile_sg.csv"); df_sg.to_csv(tmp_csv_sg.name, index=False)
         return df_all, csv_all, df_sg, tmp_csv_sg.name, grid_img, df_all, csv_all, grid_img, cur_params
     
@@ -412,54 +407,6 @@ def create_stepbystep_callbacks(components):
         outputs=[profile_table_raw, profile_csv, profile_table_sg, profile_csv_sg, profile_plot, prof_cache_df_state, prof_cache_csv_state, prof_cache_plot_state, prof_cache_params_state],
     )
 
-    # Helper: Apply SG smoothing per label to means (target/reference/ratio);
-    # SEM/STD/Counts are preserved from RAW.
-    def _apply_sg_to_profile_df(df: pd.DataFrame, sg_w: int, sg_p: int) -> pd.DataFrame:
-        try:
-            if df is None or df.empty:
-                return df
-            if sg_w is None or int(sg_w) < 3:
-                return df.copy()
-            def _smooth_group(g: pd.DataFrame) -> pd.DataFrame:
-                g = g.sort_values('center_pct').copy()
-                from scipy.signal import savgol_filter as _sg
-                def _smooth_arr(a: np.ndarray) -> np.ndarray:
-                    a = a.astype(float)
-                    n = a.size
-                    if n < 3 or int(sg_w) < 3:
-                        return a
-                    w = int(sg_w)
-                    if w > n:
-                        w = n if (n % 2 == 1) else n - 1
-                    if w % 2 == 0:
-                        w -= 1
-                    p = min(int(sg_p), max(1, w - 1))
-                    if w < 3:
-                        return a
-                    # NaN-safe via simple interpolation
-                    m = np.isfinite(a)
-                    if m.sum() >= 2:
-                        af = a.copy(); af[~m] = np.interp(np.flatnonzero(~m), np.flatnonzero(m), a[m])
-                    else:
-                        af = a
-                    try:
-                        return _sg(af, window_length=w, polyorder=p, mode='interp')
-                    except Exception:
-                        return a
-                # Single-mode profiles have no reference/ratio columns
-                for col in ('mean_target', 'mean_reference', 'mean_ratio_T_over_R'):
-                    if col in g.columns:
-                        g[col] = _smooth_arr(g[col].to_numpy(dtype=float))
-                return g
-            # Avoid FutureWarning from pandas GroupBy.apply including grouping columns
-            parts = []
-            for _, g in df.groupby('label', sort=False):
-                parts.append(_smooth_group(g))
-            out = pd.concat(parts, axis=0, ignore_index=True)
-            return out.reset_index(drop=True)
-        except Exception:
-            return df.copy()
-    
     # Peak difference
     def _peak_diff_cb(cached_df, quant_df, min_pct, max_pct, smoothing, show_err, show_ratio, sg_window, sg_poly, peak_algo, peak_slope_eps_rel, mode=None):
         if is_single(mode) or cached_df is None or cached_df.empty:
@@ -508,7 +455,7 @@ def create_stepbystep_callbacks(components):
     
     # Apply masks
     def _apply_masks_both(tgt_img, ref_img, m, t_ch, t_sat, t_mode, t_p, t_mino, r_ch, r_sat, r_mode, r_p, r_mino, mode=None):
-        _require_dual_reference(mode, ref_img)
+        require_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         t_ov, t_tiff_path, t_mask = apply_mask(tgt_img, m, t_ch, t_sat, t_mode, t_p, t_mino, None, "target_mask")
         if ref_img is None:  # Single mode: no Reference mask
@@ -543,23 +490,24 @@ def create_stepbystep_callbacks(components):
         outputs=[ref_pct],
     )
 
-    def _pp_bg_mode_changed_int(mode: str):
-        m = (mode or "rolling").lower()
+    def _pp_bg_mode_changed_int(bg_mode: str, mode=None):
+        m = (bg_mode or "rolling").lower()
         return (
             gr.update(visible=(m == "rolling")),
             gr.update(visible=(m == "dark_subtract")),
             gr.update(visible=(m in ("manual", "dark_subtract"))),
-            gr.update(visible=(m in ("manual", "dark_subtract"))),
+            gr.update(visible=reference_bg_visible(bg_mode, mode)),
             gr.update(visible=(m == "dark_subtract")),
         )
     
     pp_bg_mode.change(
         fn=_pp_bg_mode_changed_int,
-        inputs=[pp_bg_mode],
+        inputs=[pp_bg_mode, mode],
         outputs=[pp_bg_radius, pp_dark_pct, bak_tar, bak_ref, pp_dark_region],
     )
     
     def _integrate_callback(tgt_img, ref_img, ms, tmask, rmask, tchan, rchan, pw, ph, bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None, mode=None):
+        require_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         if ref_img is None:
             rmask = r_sat = None  # ignore Step-2 Reference state left from a Dual run

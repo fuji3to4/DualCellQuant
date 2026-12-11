@@ -15,7 +15,7 @@ from dualcellquant import (
     dark_region_mask,
     saturation_union,
 )
-from dualcellquant.mode import effective_reference
+from dualcellquant.mode import effective_reference, require_reference
 
 
 def roi_labels_text(selected_labels: list) -> str:
@@ -347,6 +347,7 @@ def create_roi_callbacks(components: dict) -> None:
     def _on_build(tgt_img, ref_img, masks, x0, y0, x1, y1, rin, rout, rmino,
                   tmask, rmask, tchan, rchan, pw, ph,
                   bg_en, bg_mode, bg_r, dark_pct, nm_en, nm_m, man_t, man_r, eps, dark_region, t_sat=None, r_sat=None, mode=None):
+        require_reference(mode, ref_img)
         ref_img = effective_reference(mode, ref_img)
         if ref_img is None:
             rmask = r_sat = None  # ignore Step-2 Reference state left from a Dual run

@@ -148,9 +148,9 @@ for bf in demo.fns.values():
     if name not in TOGGLES:
         continue
     seen.add(name)
-    assert len(bf.inputs) == 1, name
+    # driver first; any extra inputs (the Single/Dual mode) at their initial values
     drv = bf.inputs[0]
-    res = bf.fn(drv.value)
+    res = bf.fn(*[i.value for i in bf.inputs])
     res = res if isinstance(res, tuple) else (res,)
     assert len(res) == len(bf.outputs), name
     for out, upd in zip(bf.outputs, res):
