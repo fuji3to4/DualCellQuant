@@ -163,9 +163,82 @@ def _radial_profile_axis_config(axis_mode: str):
         )
     raise ValueError(f"Unsupported radial axis mode: {axis_mode!r}")
 
+def _prepare_gray_channels(
+    target_img, reference_img, tgt_chan, ref_chan,
+    pp_bg_enable, pp_bg_radius, pp_norm_enable, pp_norm_method,
+    *, bg_mode, bg_dark_pct, manual_tar_bg, manual_ref_bg, bg_region_mask,
+):
+    """Preprocess and extract single channels. Returns (tgt_gray, ref_gray); ref_gray is None when reference_img is None."""
+    skip_pp = not bool(pp_bg_enable) and not bool(pp_norm_enable)
+
+    def _one(img, chan, manual_bg):
+        if skip_pp:
+            nat = pil_to_numpy_native(img)
+        else:
+            nat = preprocess_for_processing(
+                img, use_native_scale=True,
+                bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
+                norm_enable=pp_norm_enable, norm_method=pp_norm_method,
+                manual_background=manual_bg, bg_region_mask=bg_region_mask,
+            )
+        return extract_single_channel(nat, chan)
+
+    tgt_gray = _one(target_img, tgt_chan, manual_tar_bg)
+    ref_gray = _one(reference_img, ref_chan, manual_ref_bg) if reference_img is not None else None
+    return tgt_gray, ref_gray
+
+
+def _band_stats_row(vals_t, vals_r, has_ref, eps, *, ratio_sem_one_px):
+    """Statistics for one radial window as an ordered dict.
+
+    vals_t is None for an empty window (all statistics NaN). Reference and
+    ratio keys are present only when has_ref. ratio_sem_one_px is the ratio
+    SEM for a one-pixel window (0.0 in the single-cell profile, NaN in the
+    all-cells profile).
+    """
+    if vals_t is None:
+        nan = np.nan
+        out = {"mean_target": nan}
+        if has_ref:
+            out.update({"mean_reference": nan})
+        out.update({"std_target": nan})
+        if has_ref:
+            out.update({"std_reference": nan})
+        out.update({"sem_target": nan})
+        if has_ref:
+            out.update({
+                "sem_reference": nan,
+                "mean_ratio_T_over_R": nan, "std_ratio_T_over_R": nan,
+                "sem_ratio_T_over_R": nan, "count_ratio_px": 0,
+            })
+        return out
+    n = vals_t.size
+    std_t = float(np.std(vals_t, ddof=1)) if n > 1 else np.nan
+    out = {"mean_target": float(np.mean(vals_t))}
+    if has_ref:
+        out["mean_reference"] = float(np.mean(vals_r))
+    out["std_target"] = std_t
+    std_r = np.nan
+    if has_ref:
+        std_r = float(np.std(vals_r, ddof=1)) if n > 1 else np.nan
+        out["std_reference"] = std_r
+    out["sem_target"] = float(std_t / np.sqrt(n)) if n > 1 else np.nan
+    if has_ref:
+        out["sem_reference"] = float(std_r / np.sqrt(n)) if n > 1 else np.nan
+        rr = (vals_t + eps) / (vals_r + eps)
+        ratio_std = float(np.std(rr, ddof=1)) if rr.size > 1 else np.nan
+        out.update({
+            "mean_ratio_T_over_R": float(np.mean(rr)),
+            "std_ratio_T_over_R": ratio_std,
+            "sem_ratio_T_over_R": float(ratio_std / np.sqrt(rr.size)) if rr.size > 1 else ratio_sem_one_px,
+            "count_ratio_px": int(rr.size),
+        })
+    return out
+
+
 def _radial_profile_analysis_impl(
     target_img: Image.Image,
-    reference_img: Image.Image,
+    reference_img: Image.Image | None,
     masks: np.ndarray,
     tgt_chan: int,
     ref_chan: int,
@@ -195,26 +268,13 @@ def _radial_profile_analysis_impl(
         raise ValueError("No cells found in masks.")
 
     axis_suffix, x_label, csv_suffix, inside_transform, outside_transform = _radial_profile_axis_config(axis_mode)
-
-    # Preprocess images (skip if both BG and normalization are disabled to avoid double processing)
-    if not bool(pp_bg_enable) and not bool(pp_norm_enable):
-        tgt_nat = pil_to_numpy_native(target_img)
-        ref_nat = pil_to_numpy_native(reference_img)
-    else:
-        tgt_nat = preprocess_for_processing(
-            target_img, use_native_scale=True,
-            bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
-            norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_tar_bg, bg_region_mask=bg_region_mask,
-        )
-        ref_nat = preprocess_for_processing(
-            reference_img, use_native_scale=True,
-            bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
-            norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_ref_bg, bg_region_mask=bg_region_mask,
-        )
-    tgt_gray = extract_single_channel(tgt_nat, tgt_chan)
-    ref_gray = extract_single_channel(ref_nat, ref_chan)
+    tgt_gray, ref_gray = _prepare_gray_channels(
+        target_img, reference_img, tgt_chan, ref_chan,
+        pp_bg_enable, pp_bg_radius, pp_norm_enable, pp_norm_method,
+        bg_mode=bg_mode, bg_dark_pct=bg_dark_pct, manual_tar_bg=manual_tar_bg,
+        manual_ref_bg=manual_ref_bg, bg_region_mask=bg_region_mask,
+    )
+    has_ref = ref_gray is not None
 
     # Clamp window settings
     s = float(start_value); e = float(end_value)
@@ -272,35 +332,38 @@ def _radial_profile_analysis_impl(
                 continue
             cnt[k] += n
             vals_t = tgt_gray[idx_band]
-            vals_r = ref_gray[idx_band]
             sum_t[k] += float(np.sum(vals_t))
-            sum_r[k] += float(np.sum(vals_r))
             sum_t2[k] += float(np.sum(vals_t.astype(np.float64) ** 2))
-            sum_r2[k] += float(np.sum(vals_r.astype(np.float64) ** 2))
+            if has_ref:
+                vals_r = ref_gray[idx_band]
+                sum_r[k] += float(np.sum(vals_r))
+                sum_r2[k] += float(np.sum(vals_r.astype(np.float64) ** 2))
 
     center_values = np.array([(a + b) / 2.0 for a, b in windows])
     mean_t = np.full(nwindows, np.nan, dtype=float)
     np.divide(sum_t, cnt, out=mean_t, where=cnt > 0)
-    mean_r = np.full(nwindows, np.nan, dtype=float)
-    np.divide(sum_r, cnt, out=mean_r, where=cnt > 0)
     num_t = sum_t2 - np.divide(sum_t ** 2, cnt, out=np.zeros_like(sum_t2), where=cnt > 0)
-    num_r = sum_r2 - np.divide(sum_r ** 2, cnt, out=np.zeros_like(sum_r2), where=cnt > 0)
     var_t = np.full(nwindows, np.nan, dtype=float)
-    var_r = np.full(nwindows, np.nan, dtype=float)
     np.divide(num_t, (cnt - 1), out=var_t, where=cnt > 1)
-    np.divide(num_r, (cnt - 1), out=var_r, where=cnt > 1)
     std_t = np.sqrt(var_t)
-    std_r = np.sqrt(var_r)
     sem_t = np.full(nwindows, np.nan, dtype=float)
-    sem_r = np.full(nwindows, np.nan, dtype=float)
     np.divide(std_t, np.sqrt(cnt, dtype=float), out=sem_t, where=cnt > 0)
-    np.divide(std_r, np.sqrt(cnt, dtype=float), out=sem_r, where=cnt > 0)
+
+    if has_ref:
+        mean_r = np.full(nwindows, np.nan, dtype=float)
+        np.divide(sum_r, cnt, out=mean_r, where=cnt > 0)
+        num_r = sum_r2 - np.divide(sum_r ** 2, cnt, out=np.zeros_like(sum_r2), where=cnt > 0)
+        var_r = np.full(nwindows, np.nan, dtype=float)
+        np.divide(num_r, (cnt - 1), out=var_r, where=cnt > 1)
+        std_r = np.sqrt(var_r)
+        sem_r = np.full(nwindows, np.nan, dtype=float)
+        np.divide(std_r, np.sqrt(cnt, dtype=float), out=sem_r, where=cnt > 0)
 
     mean_ratio = np.full(nwindows, np.nan, dtype=float)
     std_ratio = np.full(nwindows, np.nan, dtype=float)
     cnt_ratio = np.zeros(nwindows, dtype=np.int64)
     eps_ratio = max(1e-12, float(ratio_ref_epsilon))
-    for k in range(nwindows):
+    for k in range(nwindows if has_ref else 0):
         a_val, b_val = windows[k]
         acc = []
         for lab in labels:
@@ -339,47 +402,59 @@ def _radial_profile_analysis_impl(
 
     sem_ratio_arr = np.full(nwindows, np.nan, dtype=float)
     np.divide(std_ratio, np.sqrt(cnt_ratio, dtype=float), out=sem_ratio_arr, where=cnt_ratio > 0)
-    df = pd.DataFrame({
+    cols = {
         start_col: [a for a, b in windows],
         end_col: [b for a, b in windows],
         center_col: center_values,
         "count_px": cnt,
         "mean_target": mean_t,
-        "mean_reference": mean_r,
-        "std_target": std_t,
-        "std_reference": std_r,
-        "sem_target": sem_t,
-        "sem_reference": sem_r,
-        "mean_ratio_T_over_R": mean_ratio,
-        "std_ratio_T_over_R": std_ratio,
-        "sem_ratio_T_over_R": sem_ratio_arr,
-        "count_ratio_px": cnt_ratio,
-    })
+    }
+    if has_ref:
+        cols.update({
+            "mean_reference": mean_r,
+            "std_target": std_t,
+            "std_reference": std_r,
+            "sem_target": sem_t,
+            "sem_reference": sem_r,
+            "mean_ratio_T_over_R": mean_ratio,
+            "std_ratio_T_over_R": std_ratio,
+            "sem_ratio_T_over_R": sem_ratio_arr,
+            "count_ratio_px": cnt_ratio,
+        })
+    else:
+        cols.update({"std_target": std_t, "sem_target": sem_t})
+    df = pd.DataFrame(cols)
     tmp_csv = tempfile.NamedTemporaryFile(delete=False, suffix=csv_suffix)
     df.to_csv(tmp_csv.name, index=False)
 
     fig, ax1 = plt.subplots(figsize=(6, 4))
     ma_t = _moving_average_nan(mean_t, int(window_bins)) if window_bins and window_bins > 1 else mean_t
-    ma_r = _moving_average_nan(mean_r, int(window_bins)) if window_bins and window_bins > 1 else mean_r
     if show_errorbars:
         ax1.errorbar(center_values, ma_t, yerr=sem_t, fmt='-o', ms=3, capsize=2, label="Target", color="tab:red", alpha=0.9)
-        ax1.errorbar(center_values, ma_r, yerr=sem_r, fmt='-o', ms=3, capsize=2, label="Reference", color="tab:blue", alpha=0.9)
     else:
         ax1.plot(center_values, ma_t, label="Target", color="tab:red")
-        ax1.plot(center_values, ma_r, label="Reference", color="tab:blue")
+    if has_ref:
+        ma_r = _moving_average_nan(mean_r, int(window_bins)) if window_bins and window_bins > 1 else mean_r
+        if show_errorbars:
+            ax1.errorbar(center_values, ma_r, yerr=sem_r, fmt='-o', ms=3, capsize=2, label="Reference", color="tab:blue", alpha=0.9)
+        else:
+            ax1.plot(center_values, ma_r, label="Reference", color="tab:blue")
     ax1.set_xlabel(x_label)
     ax1.set_ylabel("Mean intensity")
     ax1.grid(True, alpha=0.3)
-    ax2 = ax1.twinx()
-    ma_ratio = _moving_average_nan(mean_ratio, int(window_bins)) if window_bins and window_bins > 1 else mean_ratio
-    if show_errorbars:
-        ax2.errorbar(center_values, ma_ratio, yerr=sem_ratio_arr, fmt='-s', ms=3, capsize=2, label="T/R", color="tab:green", alpha=0.9)
+    if has_ref:
+        ax2 = ax1.twinx()
+        ma_ratio = _moving_average_nan(mean_ratio, int(window_bins)) if window_bins and window_bins > 1 else mean_ratio
+        if show_errorbars:
+            ax2.errorbar(center_values, ma_ratio, yerr=sem_ratio_arr, fmt='-s', ms=3, capsize=2, label="T/R", color="tab:green", alpha=0.9)
+        else:
+            ax2.plot(center_values, ma_ratio, label="T/R", color="tab:green", linestyle="--")
+        ax2.set_ylabel("Mean ratio (T/R)")
+        lines1, labels1 = ax1.get_legend_handles_labels()
+        lines2, labels2 = ax2.get_legend_handles_labels()
+        ax1.legend(lines1 + lines2, labels1 + labels2, loc="best")
     else:
-        ax2.plot(center_values, ma_ratio, label="T/R", color="tab:green", linestyle="--")
-    ax2.set_ylabel("Mean ratio (T/R)")
-    lines1, labels1 = ax1.get_legend_handles_labels()
-    lines2, labels2 = ax2.get_legend_handles_labels()
-    ax1.legend(lines1 + lines2, labels1 + labels2, loc="best")
+        ax1.legend(loc="best")
     buf = io.BytesIO()
     fig.tight_layout()
     fig.savefig(buf, format="png", dpi=150)
@@ -391,7 +466,7 @@ def _radial_profile_analysis_impl(
 
 def radial_profile_analysis(
     target_img: Image.Image,
-    reference_img: Image.Image,
+    reference_img: Image.Image | None,
     masks: np.ndarray,
     tgt_chan: int,
     ref_chan: int,
@@ -427,7 +502,7 @@ def radial_profile_analysis(
 
 def radial_profile_analysis_px(
     target_img: Image.Image,
-    reference_img: Image.Image,
+    reference_img: Image.Image | None,
     masks: np.ndarray,
     tgt_chan: int,
     ref_chan: int,
@@ -463,7 +538,7 @@ def radial_profile_analysis_px(
 
 def radial_profile_single(
     target_img: Image.Image,
-    reference_img: Image.Image,
+    reference_img: Image.Image | None,
     masks: np.ndarray,
     label: int,
     tgt_chan: int,
@@ -486,25 +561,13 @@ def radial_profile_single(
     ratio_ref_epsilon: float = 0.0,
     bg_region_mask: np.ndarray | None = None,
 ):
-    # Preprocess once (skip when both BG and normalization are disabled)
-    if not bool(pp_bg_enable) and not bool(pp_norm_enable):
-        tgt_nat = pil_to_numpy_native(target_img)
-        ref_nat = pil_to_numpy_native(reference_img)
-    else:
-        tgt_nat = preprocess_for_processing(
-            target_img, use_native_scale=True,
-            bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
-            norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_tar_bg, bg_region_mask=bg_region_mask,
-        )
-        ref_nat = preprocess_for_processing(
-            reference_img, use_native_scale=True,
-            bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
-            norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_ref_bg, bg_region_mask=bg_region_mask,
-        )
-    tgt_gray = extract_single_channel(tgt_nat, tgt_chan)
-    ref_gray = extract_single_channel(ref_nat, ref_chan)
+    tgt_gray, ref_gray = _prepare_gray_channels(
+        target_img, reference_img, tgt_chan, ref_chan,
+        pp_bg_enable, pp_bg_radius, pp_norm_enable, pp_norm_method,
+        bg_mode=bg_mode, bg_dark_pct=bg_dark_pct, manual_tar_bg=manual_tar_bg,
+        manual_ref_bg=manual_ref_bg, bg_region_mask=bg_region_mask,
+    )
+    has_ref = ref_gray is not None
     labels_all = np.unique(masks); labels_all = labels_all[labels_all > 0]
     if int(label) not in set(map(int, labels_all.tolist())):
         raise ValueError(f"Label {label} not found in masks")
@@ -560,58 +623,23 @@ def radial_profile_single(
         else:
             idx_band = idx_in
         n = int(np.count_nonzero(idx_band))
-        if n == 0:
-            rows.append({
-                "label": lab,
-                "band_start_pct": a_pct,
-                "band_end_pct": b_pct,
-                "center_pct": (a_pct + b_pct) / 2.0,
-                "count_px": 0,
-                "mean_target": np.nan,
-                "mean_reference": np.nan,
-                "std_target": np.nan,
-                "std_reference": np.nan,
-                "sem_target": np.nan,
-                "sem_reference": np.nan,
-                "mean_ratio_T_over_R": np.nan,
-                "std_ratio_T_over_R": np.nan,
-                "sem_ratio_T_over_R": np.nan,
-                "count_ratio_px": 0,
-            })
-            continue
-        vals_t = tgt_gray[idx_band].astype(np.float64)
-        vals_r = ref_gray[idx_band].astype(np.float64)
-        mean_t = float(np.mean(vals_t))
-        mean_r = float(np.mean(vals_r))
-        std_t = float(np.std(vals_t, ddof=1)) if n > 1 else np.nan
-        std_r = float(np.std(vals_r, ddof=1)) if n > 1 else np.nan
-        sem_t = float(std_t / np.sqrt(n)) if n > 1 else np.nan
-        sem_r = float(std_r / np.sqrt(n)) if n > 1 else np.nan
-        r = ref_gray[idx_band].astype(np.float64)
-        t = tgt_gray[idx_band].astype(np.float64)
-        eps = max(1e-12, float(ratio_ref_epsilon))
-        rr = (t + eps) / (r + eps)
-        ratio_mean = float(np.mean(rr)) if rr.size > 0 else np.nan
-        ratio_std = float(np.std(rr, ddof=1)) if rr.size > 1 else np.nan
-        ratio_sem = float(ratio_std / np.sqrt(rr.size)) if rr.size > 1 else (0.0 if rr.size == 1 else np.nan)
-        ratio_cnt = int(rr.size)
-        rows.append({
+        row = {
             "label": lab,
             "band_start_pct": a_pct,
             "band_end_pct": b_pct,
             "center_pct": (a_pct + b_pct) / 2.0,
             "count_px": n,
-            "mean_target": mean_t,
-            "mean_reference": mean_r,
-            "std_target": std_t,
-            "std_reference": std_r,
-            "sem_target": sem_t,
-            "sem_reference": sem_r,
-            "mean_ratio_T_over_R": ratio_mean,
-            "std_ratio_T_over_R": ratio_std,
-            "sem_ratio_T_over_R": ratio_sem,
-            "count_ratio_px": ratio_cnt,
-        })
+        }
+        if n == 0:
+            row.update(_band_stats_row(None, None, has_ref, 0.0, ratio_sem_one_px=np.nan))
+            rows.append(row)
+            continue
+        row.update(_band_stats_row(
+            tgt_gray[idx_band].astype(np.float64),
+            ref_gray[idx_band].astype(np.float64) if has_ref else None,
+            has_ref, max(1e-12, float(ratio_ref_epsilon)), ratio_sem_one_px=0.0,
+        ))
+        rows.append(row)
 
     df = pd.DataFrame(rows)
     tmp_csv = tempfile.NamedTemporaryFile(delete=False, suffix=f"_radial_profile_label_{lab}.csv")
@@ -620,27 +648,33 @@ def radial_profile_single(
     # Plot
     fig, ax1 = plt.subplots(figsize=(6, 4))
     ma_t = _moving_average_nan(df["mean_target"].to_numpy(dtype=float), int(window_bins)) if window_bins and window_bins > 1 else df["mean_target"].to_numpy(dtype=float)
-    ma_r = _moving_average_nan(df["mean_reference"].to_numpy(dtype=float), int(window_bins)) if window_bins and window_bins > 1 else df["mean_reference"].to_numpy(dtype=float)
     x = df["center_pct"].to_numpy(dtype=float)
     if show_errorbars:
         ax1.errorbar(x, ma_t, yerr=df["sem_target"].to_numpy(dtype=float), fmt='-o', ms=3, capsize=2, label=f"Target (L{lab})", color="tab:red", alpha=0.9)
-        ax1.errorbar(x, ma_r, yerr=df["sem_reference"].to_numpy(dtype=float), fmt='-o', ms=3, capsize=2, label=f"Reference (L{lab})", color="tab:blue", alpha=0.9)
     else:
         ax1.plot(x, ma_t, label=f"Target (L{lab})", color="tab:red")
-        ax1.plot(x, ma_r, label=f"Reference (L{lab})", color="tab:blue")
+    if has_ref:
+        ma_r = _moving_average_nan(df["mean_reference"].to_numpy(dtype=float), int(window_bins)) if window_bins and window_bins > 1 else df["mean_reference"].to_numpy(dtype=float)
+        if show_errorbars:
+            ax1.errorbar(x, ma_r, yerr=df["sem_reference"].to_numpy(dtype=float), fmt='-o', ms=3, capsize=2, label=f"Reference (L{lab})", color="tab:blue", alpha=0.9)
+        else:
+            ax1.plot(x, ma_r, label=f"Reference (L{lab})", color="tab:blue")
     ax1.set_xlabel("Radial % (0=center, 100=boundary)")
     ax1.set_ylabel("Mean intensity")
     ax1.grid(True, alpha=0.3)
-    ax2 = ax1.twinx()
-    ma_ratio = _moving_average_nan(df["mean_ratio_T_over_R"].to_numpy(dtype=float), int(window_bins)) if window_bins and window_bins > 1 else df["mean_ratio_T_over_R"].to_numpy(dtype=float)
-    if show_errorbars and "sem_ratio_T_over_R" in df.columns:
-        ax2.errorbar(x, ma_ratio, yerr=df["sem_ratio_T_over_R"].to_numpy(dtype=float), fmt='-s', ms=3, capsize=2, label="T/R", color="tab:green", alpha=0.9)
+    if has_ref:
+        ax2 = ax1.twinx()
+        ma_ratio = _moving_average_nan(df["mean_ratio_T_over_R"].to_numpy(dtype=float), int(window_bins)) if window_bins and window_bins > 1 else df["mean_ratio_T_over_R"].to_numpy(dtype=float)
+        if show_errorbars and "sem_ratio_T_over_R" in df.columns:
+            ax2.errorbar(x, ma_ratio, yerr=df["sem_ratio_T_over_R"].to_numpy(dtype=float), fmt='-s', ms=3, capsize=2, label="T/R", color="tab:green", alpha=0.9)
+        else:
+            ax2.plot(x, ma_ratio, label="T/R", color="tab:green", linestyle="--")
+        ax2.set_ylabel("Mean ratio (T/R)")
+        lines1, labels1 = ax1.get_legend_handles_labels()
+        lines2, labels2 = ax2.get_legend_handles_labels()
+        ax1.legend(lines1 + lines2, labels1 + labels2, loc="best")
     else:
-        ax2.plot(x, ma_ratio, label="T/R", color="tab:green", linestyle="--")
-    ax2.set_ylabel("Mean ratio (T/R)")
-    lines1, labels1 = ax1.get_legend_handles_labels()
-    lines2, labels2 = ax2.get_legend_handles_labels()
-    ax1.legend(lines1 + lines2, labels1 + labels2, loc="best")
+        ax1.legend(loc="best")
     buf = io.BytesIO()
     fig.tight_layout()
     fig.savefig(buf, format="png", dpi=150)
@@ -652,7 +686,7 @@ def radial_profile_single(
 
 def radial_profile_all_cells(
     target_img: Image.Image,
-    reference_img: Image.Image,
+    reference_img: Image.Image | None,
     masks: np.ndarray,
     tgt_chan: int,
     ref_chan: int,
@@ -672,25 +706,13 @@ def radial_profile_all_cells(
     ratio_ref_epsilon: float = 0.0,
     bg_region_mask: np.ndarray | None = None,
 ):
-    # Preprocess once (skip when both BG and normalization are disabled)
-    if not bool(pp_bg_enable) and not bool(pp_norm_enable):
-        tgt_nat = pil_to_numpy_native(target_img)
-        ref_nat = pil_to_numpy_native(reference_img)
-    else:
-        tgt_nat = preprocess_for_processing(
-            target_img, use_native_scale=True,
-            bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
-            norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_tar_bg, bg_region_mask=bg_region_mask,
-        )
-        ref_nat = preprocess_for_processing(
-            reference_img, use_native_scale=True,
-            bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
-            norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-            manual_background=manual_ref_bg, bg_region_mask=bg_region_mask,
-        )
-    tgt_gray = extract_single_channel(tgt_nat, tgt_chan)
-    ref_gray = extract_single_channel(ref_nat, ref_chan)
+    tgt_gray, ref_gray = _prepare_gray_channels(
+        target_img, reference_img, tgt_chan, ref_chan,
+        pp_bg_enable, pp_bg_radius, pp_norm_enable, pp_norm_method,
+        bg_mode=bg_mode, bg_dark_pct=bg_dark_pct, manual_tar_bg=manual_tar_bg,
+        manual_ref_bg=manual_ref_bg, bg_region_mask=bg_region_mask,
+    )
+    has_ref = ref_gray is not None
     labels = np.unique(masks); labels = labels[labels > 0]
     if labels.size == 0:
         raise ValueError("No cells found in masks.")
@@ -746,58 +768,23 @@ def radial_profile_all_cells(
             else:
                 idx_band = idx_in
             n = int(np.count_nonzero(idx_band))
-            if n == 0:
-                rows.append({
-                    "label": int(lab),
-                    "band_start_pct": a_pct,
-                    "band_end_pct": b_pct,
-                    "center_pct": (a_pct + b_pct) / 2.0,
-                    "count_px": 0,
-                    "mean_target": np.nan,
-                    "mean_reference": np.nan,
-                    "std_target": np.nan,
-                    "std_reference": np.nan,
-                    "sem_target": np.nan,
-                    "sem_reference": np.nan,
-                    "mean_ratio_T_over_R": np.nan,
-                    "std_ratio_T_over_R": np.nan,
-                    "sem_ratio_T_over_R": np.nan,
-                    "count_ratio_px": 0,
-                })
-                continue
-            vals_t = tgt_gray[idx_band].astype(np.float64)
-            vals_r = ref_gray[idx_band].astype(np.float64)
-            mean_t = float(np.mean(vals_t))
-            mean_r = float(np.mean(vals_r))
-            std_t = float(np.std(vals_t, ddof=1)) if n > 1 else np.nan
-            std_r = float(np.std(vals_r, ddof=1)) if n > 1 else np.nan
-            sem_t = float(std_t / np.sqrt(n)) if n > 1 else np.nan
-            sem_r = float(std_r / np.sqrt(n)) if n > 1 else np.nan
-            r = ref_gray[idx_band].astype(np.float64)
-            t = tgt_gray[idx_band].astype(np.float64)
-            eps = float(ratio_ref_epsilon)
-            rr = (t + eps) / (r + eps)
-            ratio_mean = float(np.mean(rr)) if rr.size > 0 else np.nan
-            ratio_std = float(np.std(rr, ddof=1)) if rr.size > 1 else np.nan
-            ratio_sem = float(ratio_std / np.sqrt(rr.size)) if rr.size > 1 else np.nan
-            ratio_cnt = int(rr.size)
-            rows.append({
+            row = {
                 "label": int(lab),
                 "band_start_pct": a_pct,
                 "band_end_pct": b_pct,
                 "center_pct": (a_pct + b_pct) / 2.0,
                 "count_px": n,
-                "mean_target": mean_t,
-                "mean_reference": mean_r,
-                "std_target": std_t,
-                "std_reference": std_r,
-                "sem_target": sem_t,
-                "sem_reference": sem_r,
-                "mean_ratio_T_over_R": ratio_mean,
-                "std_ratio_T_over_R": ratio_std,
-                "sem_ratio_T_over_R": ratio_sem,
-                "count_ratio_px": ratio_cnt,
-            })
+            }
+            if n == 0:
+                row.update(_band_stats_row(None, None, has_ref, 0.0, ratio_sem_one_px=np.nan))
+                rows.append(row)
+                continue
+            row.update(_band_stats_row(
+                tgt_gray[idx_band].astype(np.float64),
+                ref_gray[idx_band].astype(np.float64) if has_ref else None,
+                has_ref, float(ratio_ref_epsilon), ratio_sem_one_px=np.nan,
+            ))
+            rows.append(row)
 
     df = pd.DataFrame(rows).sort_values(["label", "center_pct"]) if rows else pd.DataFrame()
     tmp_csv = tempfile.NamedTemporaryFile(delete=False, suffix="_radial_profile_all_cells.csv")

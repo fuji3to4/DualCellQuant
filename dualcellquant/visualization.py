@@ -269,6 +269,10 @@ def plot_radial_profile_with_peaks(
         buf.close()
         return img
     
+    # Single mode (no Reference): the df has no Reference/ratio columns
+    has_ref = "mean_reference" in df.columns
+    show_ratio = bool(show_ratio) and has_ref
+
     # Determine if plotting All or single label
     is_all = str(label_filter) == "All"
     
@@ -296,6 +300,8 @@ def plot_radial_profile_with_peaks(
             else:
                 M = np.nan; sem = np.nan
             M_t.append(M); SEM_t.append(sem)
+            if not has_ref:
+                continue
             # Reference pooled
             gi = g.dropna(subset=["mean_reference", "std_reference", "count_px"]) if not g.empty else g
             n = gi["count_px"].to_numpy(dtype=float)
@@ -339,14 +345,15 @@ def plot_radial_profile_with_peaks(
         x = bins
         # SG smoothing for plot (unified with peak detection parameters)
         arr_t = np.array(M_t, dtype=float)
-        arr_r = np.array(M_r, dtype=float)
-        arr_ratio = np.array(M_ratio, dtype=float)
         ma_t = _savgol_nan_safe(arr_t, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_t
-        ma_r = _savgol_nan_safe(arr_r, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_r
-        ma_ratio = _savgol_nan_safe(arr_ratio, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_ratio
         sem_t_arr = np.array(SEM_t, dtype=float)
-        sem_r_arr = np.array(SEM_r, dtype=float)
-        sem_ratio_arr = np.array(SEM_ratio, dtype=float)
+        if has_ref:
+            arr_r = np.array(M_r, dtype=float)
+            arr_ratio = np.array(M_ratio, dtype=float)
+            ma_r = _savgol_nan_safe(arr_r, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_r
+            ma_ratio = _savgol_nan_safe(arr_ratio, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_ratio
+            sem_r_arr = np.array(SEM_r, dtype=float)
+            sem_ratio_arr = np.array(SEM_ratio, dtype=float)
         plot_label_text = "All cells"
     else:
         # Single label
@@ -378,24 +385,27 @@ def plot_radial_profile_with_peaks(
             return img
         x = df_lab["center_pct"].to_numpy(dtype=float)
         arr_t = df_lab["mean_target"].to_numpy(dtype=float)
-        arr_r = df_lab["mean_reference"].to_numpy(dtype=float)
-        arr_ratio = df_lab["mean_ratio_T_over_R"].to_numpy(dtype=float)
         ma_t = _savgol_nan_safe(arr_t, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_t
-        ma_r = _savgol_nan_safe(arr_r, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_r
-        ma_ratio = _savgol_nan_safe(arr_ratio, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_ratio
         sem_t_arr = df_lab.get("sem_target", df_lab.get("std_target", pd.Series(np.nan, index=df_lab.index))).to_numpy(dtype=float)
-        sem_r_arr = df_lab.get("sem_reference", df_lab.get("std_reference", pd.Series(np.nan, index=df_lab.index))).to_numpy(dtype=float)
-        sem_ratio_arr = df_lab.get("sem_ratio_T_over_R", df_lab.get("std_ratio_T_over_R", pd.Series(np.nan, index=df_lab.index))).to_numpy(dtype=float)
+        if has_ref:
+            arr_r = df_lab["mean_reference"].to_numpy(dtype=float)
+            arr_ratio = df_lab["mean_ratio_T_over_R"].to_numpy(dtype=float)
+            ma_r = _savgol_nan_safe(arr_r, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_r
+            ma_ratio = _savgol_nan_safe(arr_ratio, int(sg_window), int(sg_poly)) if int(sg_window) and int(sg_window) > 2 else arr_ratio
+            sem_r_arr = df_lab.get("sem_reference", df_lab.get("std_reference", pd.Series(np.nan, index=df_lab.index))).to_numpy(dtype=float)
+            sem_ratio_arr = df_lab.get("sem_ratio_T_over_R", df_lab.get("std_ratio_T_over_R", pd.Series(np.nan, index=df_lab.index))).to_numpy(dtype=float)
         plot_label_text = f"Label {lab_int}"
     
     # Create single plot (no second derivative panel)
     fig, ax1 = plt.subplots(figsize=(7, 5))
     if show_errorbars:
         ax1.errorbar(x, ma_t, yerr=sem_t_arr, fmt='-o', ms=3, capsize=2, label="Target", color="tab:red", alpha=0.9)
-        ax1.errorbar(x, ma_r, yerr=sem_r_arr, fmt='-o', ms=3, capsize=2, label="Reference", color="tab:blue", alpha=0.9)
+        if has_ref:
+            ax1.errorbar(x, ma_r, yerr=sem_r_arr, fmt='-o', ms=3, capsize=2, label="Reference", color="tab:blue", alpha=0.9)
     else:
         ax1.plot(x, ma_t, label="Target", color="tab:red")
-        ax1.plot(x, ma_r, label="Reference", color="tab:blue")
+        if has_ref:
+            ax1.plot(x, ma_r, label="Reference", color="tab:blue")
     ax1.set_xlabel("Radial % (0=center, 100=boundary)")
     ax1.set_ylabel("Mean intensity")
     ax1.grid(True, alpha=0.3)
@@ -420,7 +430,7 @@ def plot_radial_profile_with_peaks(
                 
                 if np.isfinite(max_t_pct):
                     ax1.axvline(max_t_pct, color="red", linestyle="--", alpha=0.5, linewidth=1.5, label=f"Target peak: {max_t_pct:.1f}%")
-                if np.isfinite(max_r_pct):
+                if has_ref and np.isfinite(max_r_pct):
                     ax1.axvline(max_r_pct, color="blue", linestyle="--", alpha=0.5, linewidth=1.5, label=f"Reference peak: {max_r_pct:.1f}%")
                 
                 # Do not build annotation text; only draw vertical lines
