@@ -81,6 +81,27 @@ def pil_to_numpy(img: Image.Image) -> np.ndarray:
     # Final clamp to [0,1]
     return np.clip(arr, 0.0, 1.0)
 
+def to_8bit_rgb(img: Image.Image | None) -> Image.Image | None:
+    """Convert an input image to 8-bit RGB by fixed bit-depth scaling.
+
+    16/32-bit integer images map 0-65535 -> 0-255 (x255/65535, rounded,
+    clipped), so 65535 (saturated) stays 255. Float images with max <= 1 are
+    scaled x255, otherwise treated as 16-bit. Other modes use PIL's RGB
+    conversion (alpha dropped). Returns None when the image is None or already
+    8-bit RGB, i.e. when nothing needs to change.
+    """
+    if img is None or img.mode == "RGB":
+        return None
+    if img.mode.startswith("I") or img.mode == "F":
+        arr = np.asarray(img).astype(np.float64)
+        if img.mode == "F" and arr.size and float(np.nanmax(arr)) <= 1.0:
+            scaled = arr * 255.0
+        else:
+            scaled = arr * 255.0 / 65535.0
+        gray = np.clip(np.rint(np.nan_to_num(scaled)), 0, 255).astype(np.uint8)
+        return Image.fromarray(gray, mode="L").convert("RGB")
+    return img.convert("RGB")
+
 def pil_to_numpy_native(img: Image.Image) -> np.ndarray:
     arr = np.array(img)
     if arr.ndim == 3 and arr.shape[2] == 4:

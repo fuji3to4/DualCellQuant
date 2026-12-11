@@ -21,6 +21,13 @@ from dualcellquant.histograms import build_histogram_panel
 from dualcellquant.profile_plots import build_profile_panel
 from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE, is_single, reference_bg_visible
 import dualcellquant as dcq
+from dualcellquant.core import to_8bit_rgb
+
+
+def _to_8bit_input(img):
+    """Write an input image back as 8-bit RGB; no-op when already 8-bit RGB."""
+    converted = to_8bit_rgb(img)
+    return gr.update() if converted is None else converted
 
 # localStorage key for settings persistence
 SETTINGS_KEY = "dcq_settings_v1"
@@ -161,8 +168,8 @@ def build_ui():
                                 
                         gr.Markdown("## Input Images")
                         with gr.Row():
-                            tgt = gr.Image(type="pil", label="Target image", image_mode="RGB", width=600)
-                            ref = gr.Image(type="pil", label="Reference image", image_mode="RGB", width=600)
+                            tgt = gr.Image(type="pil", label="Target image", image_mode=None, format="png", width=600)
+                            ref = gr.Image(type="pil", label="Reference image", image_mode=None, format="png", width=600)
                         
 
                         with gr.Row():
@@ -710,8 +717,11 @@ def build_ui():
                     with gr.Column():
                         gr.Markdown("## Input Images")
                         with gr.Row():
-                            tgt_quick = gr.Image(type="pil", label="Target image", image_mode="RGB", width=600)
-                            ref_quick = gr.Image(type="pil", label="Reference image", image_mode="RGB", width=600)
+                            tgt_quick = gr.Image(type="pil", label="Target image", image_mode=None, format="png", width=600)
+                            ref_quick = gr.Image(type="pil", label="Reference image", image_mode=None, format="png", width=600)
+                        # Force inputs to 8-bit RGB by fixed bit-depth scaling (16-bit TIFs etc.)
+                        for _img_in in (tgt, ref, tgt_quick, ref_quick):
+                            _img_in.change(_to_8bit_input, _img_in, _img_in)
                         with gr.Row():
                             with gr.Column(scale=1):
                                 examples_dual_q = gr.Examples(
