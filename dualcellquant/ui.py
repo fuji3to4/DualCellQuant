@@ -17,7 +17,7 @@ from dualcellquant import *
 from dualcellquant.ui_callbacks_stepbystep import create_stepbystep_callbacks
 from dualcellquant.ui_callbacks_radialprofile import create_radialprofile_callbacks
 from dualcellquant.ui_callbacks_roi import create_roi_callbacks
-from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE
+from dualcellquant.mode import MODE_CHOICES, DEFAULT_MODE, is_single
 import dualcellquant as dcq
 
 # localStorage key for settings persistence
@@ -213,7 +213,7 @@ def build_ui():
                                     tgt_min_obj = gr.Slider(0, 2000, value=50, step=10, label="Remove small objects (px)")
                                     gr.Markdown("**Outlier exclusion**")
                                     tgt_sat_limit = gr.Slider(0, 255, value=254, step=1, label="Saturation limit (abs, 8-bit scale)", info="≥ this: excluded from both in-mask and outside means")
-                                with gr.Column():
+                                with gr.Column() as ref_mask_col:
                                     gr.Markdown("**Reference mask settings**")
                                     ref_chan = gr.Radio(["gray","R","G","B"], value="gray", label="Reference channel")
                                     ref_mask_mode = gr.Dropdown(["none","global_percentile","global_otsu","per_cell_percentile","per_cell_otsu"], value="none", label="Masking mode")
@@ -230,7 +230,7 @@ def build_ui():
                                 tgt_mask_mean_md = gr.Markdown("", elem_id="tgt_mask_mean_md")
                                 tgt_tiff = gr.File(label="Download target mask (TIFF)")
 
-                            with gr.Column():
+                            with gr.Column() as ref_mask_out_col:
                                 ref_overlay = gr.Image(type="pil", label="Reference mask overlay")
                                 ref_mask_mean_md = gr.Markdown("", elem_id="ref_mask_mean_md")
                                 ref_tiff = gr.File(label="Download reference mask (TIFF)")
@@ -267,7 +267,7 @@ def build_ui():
                             with gr.Column():
                                 integrate_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (AND mask)")
                                 int_tgt_mean_md = gr.Markdown("", elem_id="int_tgt_mean_md")
-                            with gr.Column():
+                            with gr.Column() as int_ref_col:
                                 integrate_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (AND mask)")
                                 int_ref_mean_md = gr.Markdown("", elem_id="int_ref_mean_md")
 
@@ -294,7 +294,7 @@ def build_ui():
                             with gr.Column():
                                 radial_tar_overlay = gr.Image(type="pil", label="Integrate Target overlay (Radial AND mask)")
                                 rad_tgt_mean_md = gr.Markdown("", elem_id="rad_tgt_mean_md")
-                            with gr.Column():
+                            with gr.Column() as rad_ref_col:
                                 radial_ref_overlay = gr.Image(type="pil", label="Integrate Reference overlay (Radial AND mask)")
                                 rad_ref_mean_md = gr.Markdown("", elem_id="rad_ref_mean_md")
                         rad_tiff = gr.File(label="Download radial mask (TIFF)")
@@ -310,7 +310,7 @@ def build_ui():
                           
                         gr.Markdown("## (Adv. ROI Rectangle Quantify)")
                         with gr.Accordion("Adv. ROI Rectangle Quantify", open=False):
-                            gr.Markdown(
+                            roi_help_md = gr.Markdown(
                                 "Click twice on either image below (Target or Reference) to set opposite corners of the rectangle. "
                                 "The same rectangle applies to both. "
                                 "Cells overlapping the rectangle are quantified using the radial band settings from Step 4, "
@@ -408,21 +408,22 @@ def build_ui():
                             
                             profile_plot = gr.Image(type="pil", label="Radial profile (3-col grid)", width=900, elem_id="profile_plot")
                             
-                            gr.Markdown("## 6. Radial Peak Difference Analysis")
-                            # Peak difference section
-                            with gr.Accordion("6. Peak difference analysis", open=True):
-                                peak_min_pct = gr.Number(value=60.0, label="Min center_pct (%)", scale=1)
-                                peak_max_pct = gr.Number(value=120.0, label="Max center_pct (%)", scale=1)
-                                peak_algo = gr.Dropdown([
-                                    "first_local_top",
-                                    "global_max",
-                                ], value="global_max", label="Peak algorithm")
-                                peak_slope_eps_rel = gr.Number(value=0.001, label="Slope eps (relative)")
+                            with gr.Column(elem_id="peak_section") as peak_section:
+                                gr.Markdown("## 6. Radial Peak Difference Analysis")
+                                # Peak difference section
+                                with gr.Accordion("6. Peak difference analysis", open=True):
+                                    peak_min_pct = gr.Number(value=60.0, label="Min center_pct (%)", scale=1)
+                                    peak_max_pct = gr.Number(value=120.0, label="Max center_pct (%)", scale=1)
+                                    peak_algo = gr.Dropdown([
+                                        "first_local_top",
+                                        "global_max",
+                                    ], value="global_max", label="Peak algorithm")
+                                    peak_slope_eps_rel = gr.Number(value=0.001, label="Slope eps (relative)")
                             
-                            run_peak_diff_btn = gr.Button("6. Compute Peak Differences")
+                                run_peak_diff_btn = gr.Button("6. Compute Peak Differences")
                             
-                            peak_diff_table = gr.Dataframe(label="Peak difference per label", interactive=False, pinned_columns=1)
-                            peak_diff_csv = gr.File(label="Download peak difference CSV")
+                                peak_diff_table = gr.Dataframe(label="Peak difference per label", interactive=False, pinned_columns=1)
+                                peak_diff_csv = gr.File(label="Download peak difference CSV")
 
                 # ==================== Wire up Step-by-Step callbacks ====================
                 stepbystep_components = {
@@ -475,6 +476,8 @@ def build_ui():
                     'label_scale': label_scale,
                 }
                 create_stepbystep_callbacks(stepbystep_components)
+                # The Radial Profile tab reuses these names; keep the Step-by-Step ones.
+                integrate_tar_overlay_s = integrate_tar_overlay
 
                 # ---------------- Persist settings (Step-by-Step tab) ----------------
                 demo.load(
@@ -494,6 +497,7 @@ def build_ui():
                         ratio_eps,
                         label_scale,
                         pp_dark_region,
+                        mode,
                     ],
                     js=f"""
                     () => {{
@@ -509,6 +513,7 @@ def build_ui():
                             ratio_eps: 1e-6,
                             label_scale: {float(LABEL_SCALE)},
                             pp_dark_region: 'Whole image',
+                            mode: 'Dual',
                         }};
                         const build = (s) => {{
                             return [
@@ -558,6 +563,7 @@ def build_ui():
                                 s.ratio_eps,
                                 s.label_scale,
                                 s.pp_dark_region,
+                                s.mode,
                             ];
                         }};
                         try {{
@@ -569,6 +575,7 @@ def build_ui():
                             s.ref_chan = mapChan(s.ref_chan);
                             // sanitize deprecated algo
                             if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                            if (s.mode !== 'Single' && s.mode !== 'Dual') s.mode = 'Dual';
                             return build(s);
                         }} catch (e) {{
                             console.warn('Failed to load saved settings:', e);
@@ -607,6 +614,7 @@ def build_ui():
                     (px_w, 'px_w'), (px_h, 'px_h'), (label_scale, 'label_scale'),
                     (prof_start, 'prof_start'), (prof_end, 'prof_end'), (prof_window_size, 'prof_window_size'), (prof_window_step, 'prof_window_step'), (prof_smoothing, 'prof_smoothing'), (prof_show_err, 'prof_show_err'), (profile_show_ratio, 'profile_show_ratio'), (peak_min_pct, 'peak_min_pct'), (peak_max_pct, 'peak_max_pct'), (peak_algo, 'peak_algo'), (sg_window, 'sg_window'), (sg_poly, 'sg_poly'), (peak_slope_eps_rel, 'peak_slope_eps_rel'), (ratio_eps, 'ratio_eps'),
                     (pp_dark_region, 'pp_dark_region'),
+                    (mode, 'mode'),  # shared by both tabs, so saved once here
                 ]:
                     _persist_change(comp, key)
 
@@ -653,6 +661,7 @@ def build_ui():
                         label_scale,
                         roi_x0, roi_y0, roi_x1, roi_y1,
                         pp_dark_region,
+                        mode,
                     ],
                     js=f"""
                     () => {{
@@ -674,6 +683,7 @@ def build_ui():
                             {float(LABEL_SCALE)},
                             0, 0, 0, 0,
                             'Whole image',
+                            'Dual',
                         ];
                     }}
                     """,
@@ -726,7 +736,7 @@ def build_ui():
                                     tgt_pct_q = gr.Slider(0.0, 100.0, value=75.0, step=1.0, label="Pct")
                                     tgt_sat_limit_q = gr.Slider(0, 255, value=254, step=1, label="Sat")
                                     tgt_min_obj_q = gr.Slider(0, 2000, value=50, step=10, label="Min")
-                                with gr.Column():
+                                with gr.Column() as ref_mask_col_q:
                                     gr.Markdown("**Reference**")
                                     ref_chan_q = gr.Radio(["gray", "R", "G", "B"], value="gray", label="Ch")
                                     ref_mask_mode_q = gr.Dropdown(
@@ -811,26 +821,27 @@ def build_ui():
                                         profile_table_q_sg = gr.Dataframe(label="Radial profile (SG-applied)", interactive=False, pinned_columns=1)
                                         profile_csv_q_sg = gr.File(label="Download SG profile CSV")
                         
-                        gr.Markdown("## ⚡ Peak Difference Analysis")
-                        with gr.Accordion("6. Peak analysis settings", open=True):
+                        peak_heading_q = gr.Markdown("## ⚡ Peak Difference Analysis")
+                        with gr.Accordion("6. Peak analysis settings", open=True) as peak_acc_q:
                             with gr.Row():    
                                 sg_window_q = gr.Number(value=5, label="SG window (odd)", precision=0)
                                 sg_poly_q = gr.Number(value=2, label="SG poly", precision=0)
-                            with gr.Row():
-                                peak_min_pct_q = gr.Number(value=60.0, label="Min %")
-                                peak_max_pct_q = gr.Number(value=120.0, label="Max %")
-                                peak_algo_q = gr.Dropdown([
-                                    "global_max",
-                                    "first_local_top",
-                                ], value="global_max", label="Peak algorithm")
-                                peak_slope_eps_rel_q = gr.Number(value=0.001, label="Slope eps (relative)")
+                            with gr.Column(elem_id="peak_section_q") as peak_section_q:
+                                with gr.Row():
+                                    peak_min_pct_q = gr.Number(value=60.0, label="Min %")
+                                    peak_max_pct_q = gr.Number(value=120.0, label="Max %")
+                                    peak_algo_q = gr.Dropdown([
+                                        "global_max",
+                                        "first_local_top",
+                                    ], value="global_max", label="Peak algorithm")
+                                    peak_slope_eps_rel_q = gr.Number(value=0.001, label="Slope eps (relative)")
                             
 
 
-                            run_peak_diff_btn_q = gr.Button("Compute Peak Differences")
-                            peak_diff_table_q = gr.Dataframe(label="Peak differences", 
-                                                            interactive=False, pinned_columns=1)
-                            peak_diff_csv_q = gr.File(label="Download peak CSV")
+                                run_peak_diff_btn_q = gr.Button("Compute Peak Differences")
+                                peak_diff_table_q = gr.Dataframe(label="Peak differences", 
+                                                                interactive=False, pinned_columns=1)
+                                peak_diff_csv_q = gr.File(label="Download peak CSV")
                 
                 # State variables for caching (Radial Profile tab)
                 prof_cache_df_state_q = gr.State()
@@ -869,6 +880,7 @@ def build_ui():
                     'peak_diff_state_q': peak_diff_state_q,
                 }
                 create_radialprofile_callbacks(radialprofile_components)
+                integrate_tar_overlay_q, integrate_ref_overlay_q = integrate_tar_overlay, integrate_ref_overlay
                 
                 # Load settings from localStorage on tab load (Radial Profile)
                 demo.load(
@@ -884,6 +896,7 @@ def build_ui():
                         prof_smoothing_q, prof_show_err_q, profile_show_ratio_q,
                         peak_min_pct_q, peak_max_pct_q, peak_algo_q, sg_window_q, sg_poly_q, peak_slope_eps_rel_q,
                         ratio_eps_q, px_w_q, px_h_q,
+                        mode,
                     ],
                     js=f"""
                     () => {{
@@ -897,6 +910,7 @@ def build_ui():
                             prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
                             peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2, peak_slope_eps_rel: 0.001,
                             ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
+                            mode: 'Dual',
                         }};
                         const build = (s) => {{
                             return [
@@ -910,6 +924,7 @@ def build_ui():
                                 s.peak_min_pct, s.peak_max_pct, s.peak_algo,
                                 s.sg_window, s.sg_poly, s.peak_slope_eps_rel,
                                 s.ratio_eps, s.px_w, s.px_h,
+                                s.mode,
                             ];
                         }};
                         try {{
@@ -921,6 +936,7 @@ def build_ui():
                             s.ref_chan = mapChan(s.ref_chan);
                             // sanitize deprecated algo
                             if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                            if (s.mode !== 'Single' && s.mode !== 'Dual') s.mode = 'Dual';
                             return build(s);
                         }} catch (e) {{
                             console.warn('Failed to load saved settings:', e);
@@ -985,6 +1001,7 @@ def build_ui():
                 prof_smoothing, prof_show_err, profile_show_ratio,
                 peak_min_pct, peak_max_pct, peak_algo, sg_window, sg_poly,
                 ratio_eps, px_w, px_h,
+                mode,
             ],
             js=f"""
             () => {{
@@ -998,6 +1015,7 @@ def build_ui():
                             prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
                     peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2,
                     ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
+                    mode: 'Dual',
                 }};
                 const build = (s) => {{
                     return [
@@ -1010,6 +1028,7 @@ def build_ui():
                         s.prof_smoothing, s.prof_show_err, s.profile_show_ratio,
                         s.peak_min_pct, s.peak_max_pct, s.peak_algo, s.sg_window, s.sg_poly,
                         s.ratio_eps, s.px_w, s.px_h,
+                        s.mode,
                     ];
                 }};
                 try {{
@@ -1021,6 +1040,7 @@ def build_ui():
                     s.ref_chan = mapChan(s.ref_chan);
                     // sanitize deprecated algo
                     if (s.peak_algo === 'first_shoulder') s.peak_algo = 'first_local_top';
+                    if (s.mode !== 'Single' && s.mode !== 'Dual') s.mode = 'Dual';
                     return build(s);
                 }} catch (e) {{
                     console.warn('Failed to reload settings on tab switch:', e);
@@ -1044,6 +1064,7 @@ def build_ui():
                 prof_smoothing_q, prof_show_err_q, profile_show_ratio_q,
                 peak_min_pct_q, peak_max_pct_q, peak_algo_q, sg_window_q, sg_poly_q,
                 ratio_eps_q, px_w_q, px_h_q,
+                mode,
             ],
             js=f"""
             () => {{
@@ -1057,6 +1078,7 @@ def build_ui():
                     prof_smoothing: 1, prof_show_err: true, profile_show_ratio: true,
                     peak_min_pct: 60.0, peak_max_pct: 120.0, peak_algo: 'global_max', sg_window: 5, sg_poly: 2,
                     ratio_eps: 1e-6, px_w: 1.0, px_h: 1.0,
+                    mode: 'Dual',
                 }};
                 const build = (s) => {{
                     return [
@@ -1069,6 +1091,7 @@ def build_ui():
                         s.prof_smoothing, s.prof_show_err, s.profile_show_ratio,
                         s.peak_min_pct, s.peak_max_pct, s.peak_algo, s.sg_window, s.sg_poly,
                         s.ratio_eps, s.px_w, s.px_h,
+                        s.mode,
                     ];
                 }};
                 try {{
@@ -1078,6 +1101,7 @@ def build_ui():
                     s.seg_chan = mapChan(s.seg_chan);
                     s.tgt_chan = mapChan(s.tgt_chan);
                     s.ref_chan = mapChan(s.ref_chan);
+                    if (s.mode !== 'Single' && s.mode !== 'Dual') s.mode = 'Dual';
                     return build(s);
                 }} catch (e) {{
                     console.warn('Failed to reload settings on tab switch:', e);
@@ -1085,6 +1109,49 @@ def build_ui():
                 }}
             }}
             """,
+        )
+
+        # ==================== Single/Dual mode: visibility and labels ====================
+        # Restoring the radio from localStorage (JS-only load above) changes its value,
+        # which fires mode.change, so the layout follows the saved mode on reload.
+        hidden_in_single = [
+            # Step-by-Step
+            ref, seg_source, ref_mask_col, ref_mask_out_col,
+            bak_ref, ratio_eps, int_ref_col, ref_on_and_img, ratio_img,
+            rad_ref_col, radial_ref_on_and_img, radial_ratio_img,
+            roi_ref_select_img, roi_ref_overlay, roi_ref_on_and_img, roi_ratio_img,
+            profile_show_ratio, peak_section,
+            # Radial Profile
+            ref_quick, seg_source_q, ref_mask_col_q, bak_ref_q, ratio_eps_q,
+            integrate_ref_overlay_q, profile_show_ratio_q, peak_heading_q, peak_section_q,
+        ]
+        # (component, attribute, Single text); the Dual text is the component's own.
+        single_labels = [
+            (run_tgt_btn, 'value', "2. Apply Target mask"),
+            (integrate_tar_overlay_s, 'label', "Integrate Target overlay (mask)"),
+            (mask_tiff, 'label', "Download mask (TIFF)"),
+            (tgt_on_and_img, 'label', "Target on mask"),
+            (radial_tar_overlay, 'label', "Integrate Target overlay (Radial mask)"),
+            (radial_tgt_on_and_img, 'label', "Target on Radial mask"),
+            (roi_help_md, 'value', "Click twice on the image below to set opposite corners of the rectangle. "
+                                   "Cells overlapping the rectangle are quantified using the radial band settings from Step 4, "
+                                   "intersected with the rectangle."),
+            (roi_tar_overlay, 'label', "Target overlay (ROI ∩ Radial mask)"),
+            (integrate_tar_overlay_q, 'label', "Target overlay (mask)"),
+            (peak_acc_q, 'label', "6. SG smoothing settings"),
+        ]
+        single_labels = [(c, attr, s_txt, getattr(c, attr)) for c, attr, s_txt in single_labels]
+
+        def _apply_mode_visibility(mode_value):
+            single = is_single(mode_value)
+            vis = [gr.update(visible=not single) for _ in hidden_in_single]
+            labels = [gr.update(**{attr: s_txt if single else d_txt}) for _, attr, s_txt, d_txt in single_labels]
+            return vis + labels
+
+        mode.change(
+            fn=_apply_mode_visibility,
+            inputs=[mode],
+            outputs=hidden_in_single + [c for c, *_ in single_labels],
         )
     
     return demo

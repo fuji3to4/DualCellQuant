@@ -176,4 +176,61 @@ for fn_, a_ in ((_run_seg, (tgt_img, None, "target", "gray", 0, 0.4, 0.0, False,
         assert "upload a reference image" in str(e), e
 print("  OK")
 
+print("Test 11: mode.change toggles Reference/ratio/peak UI in both tabs")
+UI_MOD = "dualcellquant.ui"
+by_label = {}
+for c in cfg['components']:
+    by_label.setdefault(c.get('props', {}).get('label'), []).append(c['id'])
+by_elem = {c.get('props', {}).get('elem_id'): c['id'] for c in cfg['components']}
+vis_deps = [d for d in cfg['dependencies']
+            if [mode_id, "change"] in [list(t) for t in d['targets']] and d.get('backend_fn')]
+assert len(vis_deps) == 1, len(vis_deps)
+vouts = set(vis_deps[0]['outputs'])
+must = (by_label["Reference image"] + by_label["Segment on"]
+        + by_label["Ratio (Target/Reference) on AND mask"]
+        + [by_elem["peak_section"], by_elem["peak_section_q"]])
+assert len(must) == 7, must
+missing = [i for i in must if i not in vouts]
+assert not missing, missing
+print("  OK")
+
+print("Test 12: _apply_mode_visibility hides in Single, shows in Dual, relabels")
+_vis = get_fn("_apply_mode_visibility", UI_MOD)
+vis_bf = next(f for f in fns if f.fn is _vis)
+single_u, dual_u = _vis("Single"), _vis("Dual")
+assert len(single_u) == len(dual_u) == len(vis_bf.outputs)
+s_vis = [u['visible'] for u in single_u if 'visible' in u]
+d_vis = [u['visible'] for u in dual_u if 'visible' in u]
+assert len(s_vis) >= 20 and not any(s_vis), s_vis
+assert len(d_vis) == len(s_vis) and all(d_vis)
+assert all(u['visible'] for u in _vis(None) if 'visible' in u), "None means Dual"
+apply_btn = next(o for o in vis_bf.outputs if getattr(o, 'value', None) == "2. Apply Target & Reference masks")
+i_btn = vis_bf.outputs.index(apply_btn)
+assert single_u[i_btn]['value'] == "2. Apply Target mask"
+assert dual_u[i_btn]['value'] == "2. Apply Target & Reference masks"
+# every hidden component starts visible (the Dual default), so no-change restores stay correct
+comps_ = {c['id']: c for c in cfg['components']}
+for o, u in zip(vis_bf.outputs, dual_u):
+    if 'visible' in u:
+        assert comps_[o._id]['props'].get('visible', True) is True, o
+print("  OK (%d hidden)" % len(s_vis))
+
+print("Test 13: Step-by-Step peak difference is skipped in Single")
+_pd = get_fn("_peak_diff_cb")
+pd_bf = next(f for f in fns if f.fn is _pd)
+assert pd_bf.inputs[-1]._id == mode_id
+pdr = _pd(dd[0], None, 0.0, 100.0, 1, False, True, 5, 2, "global_max", 0.001, "Single")
+assert pdr[0]["value"].empty and pdr[1] is None and pdr[3] is None
+print("  OK")
+
+print("Test 14: mode is persisted (load, tab switch, save, reset)")
+deps_ = cfg['dependencies']
+loads = [d for d in deps_ if not d.get('backend_fn') and mode_id in d['outputs'] and 's.mode' in (d.get('js') or '')]
+assert len(loads) >= 4, len(loads)  # two page loads + two tab switches
+saves = [d for d in deps_ if not d.get('backend_fn') and d['inputs'] == [mode_id] and "s['mode']" in (d.get('js') or '')]
+assert len(saves) == 1, len(saves)
+resets = [d for d in deps_ if not d.get('backend_fn') and mode_id in d['outputs'] and 'removeItem' in (d.get('js') or '')]
+assert len(resets) == 1
+print("  OK")
+
 print("\nAll Single mode UI tests passed")

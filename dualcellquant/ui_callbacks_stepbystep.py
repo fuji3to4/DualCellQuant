@@ -461,8 +461,8 @@ def create_stepbystep_callbacks(components):
             return df.copy()
     
     # Peak difference
-    def _peak_diff_cb(cached_df, quant_df, min_pct, max_pct, smoothing, show_err, show_ratio, sg_window, sg_poly, peak_algo, peak_slope_eps_rel):
-        if cached_df is None or cached_df.empty:
+    def _peak_diff_cb(cached_df, quant_df, min_pct, max_pct, smoothing, show_err, show_ratio, sg_window, sg_poly, peak_algo, peak_slope_eps_rel, mode=None):
+        if is_single(mode) or cached_df is None or cached_df.empty:
             return gr.update(value=pd.DataFrame()), None, gr.update(), None
         
         algo = str(peak_algo) if peak_algo is not None else 'global_max'
@@ -502,7 +502,7 @@ def create_stepbystep_callbacks(components):
     
     run_peak_diff_btn.click(
         fn=_peak_diff_cb,
-        inputs=[prof_cache_df_state, quant_df_state, peak_min_pct, peak_max_pct, prof_smoothing, prof_show_err, profile_show_ratio, components['sg_window'], components['sg_poly'], components['peak_algo'], components['peak_slope_eps_rel']],
+        inputs=[prof_cache_df_state, quant_df_state, peak_min_pct, peak_max_pct, prof_smoothing, prof_show_err, profile_show_ratio, components['sg_window'], components['sg_poly'], components['peak_algo'], components['peak_slope_eps_rel'], mode],
         outputs=[peak_diff_table, peak_diff_csv, profile_plot, peak_diff_state],
     )
     
