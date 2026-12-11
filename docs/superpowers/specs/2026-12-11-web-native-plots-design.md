@@ -40,7 +40,8 @@ For the radial profile the user picked: cell dropdown, one chart per view, plus 
 - Each histogram slot's `gr.Plot` becomes a `gr.BarPlot`. Slots, "+", ✕, dropdowns and the
   stale-value handling stay exactly as they are.
 - Bins are computed in Python with the existing rule (NumPy `"auto"` edges, capped at
-  200 bins, NaN/inf dropped). The chart gets one row per bin with its count.
+  200 bins, NaN/inf dropped). The chart gets the raw finite values and bins them with
+  that bin width (`x_bin`); the y axis starts at 0.
 - x title = column name, y title = `Cells`, chart title = `<column> (n=<count>)`.
 - Empty/missing column → an empty chart (no error).
 
@@ -79,12 +80,13 @@ For the radial profile the user picked: cell dropdown, one chart per view, plus 
   changes; `gr.Image` already has a download button).
 - Curves fall back to the RAW table when the SG table is empty (first run).
 - The ratio checkbox toggles the ratio chart live.
-- Histogram bins are precomputed in Python rather than using `gr.BarPlot`'s `x_bin`, to
-  keep the bin cap and "auto" rule.
+- Histogram binning: Python computes the bin width (NumPy `"auto"` + 200-bin cap) and
+  passes it as `gr.BarPlot`'s `x_bin` over the raw values (bars from precomputed counts
+  at bin centres rendered as hairlines on the numeric axis).
 
 ## Left to the builder
-- Exact component layout/heights, line colours. Histogram x axis: numeric bin centres
-  (not strings, so bars keep numeric order).
+- Exact component layout/heights, line colours. Histogram x axis: numeric values binned
+  by the chart (not strings, so bars keep numeric order).
 - Whether the radial panel is a reusable builder (recommended: one builder for both tabs,
   like `build_histogram_panel`).
 - Order of work: Part 1 first on `feature/table-histograms`; Part 2 may follow on the

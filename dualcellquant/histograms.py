@@ -69,13 +69,26 @@ def _finite_values(df, column):
 
 
 def histogram_frame(df, column) -> pd.DataFrame | None:
-    """Bin centres and counts for a numeric column; None when there is nothing to plot."""
+    """Raw finite values (count 1 each) for Vega-Lite to bin; None when there is nothing to plot.
+
+    Precomputed bin-centre bars render as hairlines on a quantitative axis, so the
+    BarPlot bins these values itself with x_bin = histogram_bin_width(...).
+    """
     values = _finite_values(df, column)
     if values is None or values.size == 0:
         return None
-    counts, edges = np.histogram(values, bins=_hist_bins(values))
-    return pd.DataFrame({"bin_center": (edges[:-1] + edges[1:]) / 2.0,
-                         "count": counts.astype(int)})
+    return pd.DataFrame({"value": values, "count": np.ones(values.size, dtype=int)})
+
+
+def histogram_bin_width(df, column) -> float | None:
+    """Width of NumPy's "auto" bins (capped at MAX_BINS); None when there is no data."""
+    values = _finite_values(df, column)
+    if values is None or values.size == 0:
+        return None
+    edges = np.histogram_bin_edges(values, _hist_bins(values))
+    width = float(edges[1] - edges[0])
+    assert width > 0, width  # NumPy widens a constant column's range to +-0.5
+    return width
 
 
 def histogram_update(df, column) -> dict:
@@ -83,8 +96,8 @@ def histogram_update(df, column) -> dict:
     values = _finite_values(df, column)
     n = 0 if values is None else int(values.size)
     import gradio as gr
-    return gr.update(value=histogram_frame(df, column), title=f"{column} (n={n})",
-                     x_title=str(column))
+    return gr.update(value=histogram_frame(df, column), x_bin=histogram_bin_width(df, column),
+                     title=f"{column} (n={n})", x_title=str(column))
 
 
 def build_histogram_panel(table, elem_prefix: str) -> dict:
@@ -109,7 +122,8 @@ def build_histogram_panel(table, elem_prefix: str) -> dict:
                                          allow_custom_value=True)
                         if i >= 1:
                             close_btns.append((i, gr.Button("✕", size="sm", scale=0, min_width=40)))
-                    plot = gr.BarPlot(x="bin_center", y="count", y_title="Cells", height=260)
+                    plot = gr.BarPlot(x="value", y="count", y_title="Cells", y_lim=[0, None],
+                                         height=260)
                 slots.append(col)
                 dropdowns.append(dd)
                 plots.append(plot)

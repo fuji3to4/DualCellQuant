@@ -8,6 +8,10 @@ from .histograms import to_dataframe
 
 ALL = "All"
 _COLS = ["center_pct", "value", "series"]
+# Stable series colours (Tableau 10). Named series keep fixed slots; "Cell k" follows label order.
+PALETTE = ["#4e79a7", "#e15759", "#59a14f", "#f28e2b", "#76b7b2",
+           "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"]
+_NAMED_SERIES = ["Target", "Reference", "T/R"]
 
 
 def pick_profile_table(raw, sg) -> pd.DataFrame | None:
@@ -93,6 +97,19 @@ def _chart_titles(cell: str) -> tuple:
     return f"Cell {cell}: intensity", f"Cell {cell}: T/R", None
 
 
+def _color_map(df, cell: str, frame) -> dict:
+    """Series -> colour for one chart. Sent with every update: the LinePlot only
+    rebuilds its legend/colour domain when a prop such as color_map changes."""
+    if frame is None:
+        return {}
+    if cell == ALL:
+        order = [f"Cell {v}" for v in _labels(df)]
+    else:
+        order = _NAMED_SERIES
+    present = set(frame["series"])
+    return {name: PALETTE[i % len(PALETTE)] for i, name in enumerate(order) if name in present}
+
+
 def profile_chart_updates(raw, sg, cell, show_ratio) -> list:
     """gr.update for the 3 LinePlots; the ratio chart also follows `show_ratio`."""
     import gradio as gr
@@ -105,7 +122,9 @@ def profile_chart_updates(raw, sg, cell, show_ratio) -> list:
     for key, title in zip(("chart1", "chart2", "chart3"), _chart_titles(cell)):
         frame = frames[key]
         visible = frame is not None and (key != ratio_chart or bool(show_ratio))
-        out.append(gr.update(value=frame, visible=visible, title=title))
+        y_title = "T/R" if key == ratio_chart else "Intensity"
+        out.append(gr.update(value=frame, visible=visible, title=title, y_title=y_title,
+                             color_map=_color_map(df, cell, frame)))
     return out
 
 
@@ -123,7 +142,7 @@ def build_profile_panel(raw_table, sg_table, show_ratio, elem_prefix: str) -> di
                           interactive=True, elem_id=f"{elem_prefix}_cell")
     charts = [
         gr.LinePlot(x="center_pct", y="value", color="series", x_title="Radius (%)",
-                    height=300, elem_id=f"{elem_prefix}_chart{i}")
+                    height=300, visible=False, elem_id=f"{elem_prefix}_chart{i}")
         for i in (1, 2, 3)
     ]
 

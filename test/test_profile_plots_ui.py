@@ -52,6 +52,8 @@ for p in PREFIXES:
     for ch in charts:
         assert ch is not None, p
         assert comps[ch]['type'] == 'nativeplot', comps[ch]['type']
+        # hidden until the first refresh, so no empty frames show before a run
+        assert comps[ch]['props'].get('visible') is False, (p, comps[ch]['props'].get('visible'))
 print("  OK")
 
 
@@ -181,6 +183,33 @@ print("  OK")
 
 # NOTE: relies on Gradio 5.50 internals (gradio.state_holder.SessionState, process_api signature);
 # re-check if Gradio is upgraded.
+print("Test 6b: color_map tracks the series so legends never go stale; y titles per chart")
+for p in PREFIXES:
+    bf = refresh_for(p)
+    _, d1, d2, _ = bf.fn(dual, None, "2", True)
+    _, s1, s2, _ = bf.fn(single, None, "2", True)
+    assert set(d1['color_map']) == {"Target", "Reference"}, d1['color_map']
+    assert set(s1['color_map']) == {"Target"}, s1['color_map']
+    assert d1['color_map'] != s1['color_map']
+    assert d1['color_map']["Target"] == s1['color_map']["Target"]  # stable colour
+    assert set(d2['color_map']) == {"T/R"}
+    assert d1['y_title'] == "Intensity" and d2['y_title'] == "T/R" and s1['y_title'] == "Intensity"
+    _, a1, a2, a3 = bf.fn(make(3), None, "All", True)
+    _, b1, _, _ = bf.fn(make(2), None, "All", True)
+    assert set(a1['color_map']) == {"Cell 1", "Cell 2", "Cell 3"}, a1['color_map']
+    assert set(b1['color_map']) == {"Cell 1", "Cell 2"}, b1['color_map']
+    assert a1['color_map'] != b1['color_map']
+    assert a1['color_map'] == a2['color_map'] == a3['color_map']  # Cell k same colour in all 3
+    assert a1['color_map']["Cell 2"] == b1['color_map']["Cell 2"]
+    assert len(set(a1['color_map'].values())) == 3
+    assert a1['y_title'] == "Intensity" and a2['y_title'] == "Intensity" and a3['y_title'] == "T/R"
+    # every series in each frame has a colour (the frontend maps unknown series to undefined)
+    for c in (d1, d2, s1, a1, a2, a3, b1):
+        assert set(c['value']['series']) <= set(c['color_map']), c['color_map']
+    c1, c2, c3 = redraw_for(p).fn(dual, None, "1", True)
+    assert set(c1['color_map']) == {"Target", "Reference"} and c3['y_title'] is not None
+print("  OK")
+
 print("Test 7: stale cell value after narrowed choices never errors in real preprocessing")
 from gradio.state_holder import SessionState
 

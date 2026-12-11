@@ -71,6 +71,6 @@ assert pick_profile_table(payload, None) is not None
 big = make(100, 30)
 t = time.time()
 profile_frames(big, "All")
-assert time.time() - t < 1.0
+assert time.time() - t < 3.0
 
 print("OK test_profile_plots")

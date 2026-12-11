@@ -97,6 +97,7 @@ for p in PREFIXES:
     assert dds[0]['value'] == "mean_target_whole", dds[0]['value']
     assert plots[0]["value"] is not None
     assert "(n=2)" in plots[0]["title"]
+    assert plots[0]["x_bin"] > 0, plots[0]
     # a slot keeps its column if still present
     dds, plots = call_refresh(bf, single_df, ["mean_target_on_mask", None, None, None],
                               [True, False, False, False])
@@ -183,6 +184,20 @@ for p in PREFIXES:
     assert res[-1] == [True, True, False, False]
 print("  OK")
 
+print("Test 5b: BarPlot slots bin raw values with y from 0")
+for p in PREFIXES:
+    _, bf = refresh_for(p)
+    for pl in [o for o in bf.outputs if o.get_block_name() == 'nativeplot']:
+        props = comps[pl._id]['props']
+        assert props['x'] == "value" and props['y'] == "count", (props['x'], props['y'])
+        assert props['y_title'] == "Cells" and list(props['y_lim']) == [0, None], props['y_lim']
+    add = hist_fn("_hist_add", by_elem[f"{p}_add"])
+    res = add.fn(single_df, "mean_target_on_mask", None, None, None, [True, False, False, False])
+    plot_ids = [o._id for o in add.outputs if o.get_block_name() == 'nativeplot']
+    out_ids = [o._id for o in add.outputs]
+    assert res[out_ids.index(plot_ids[1])]["x_bin"] > 0
+print("  OK")
+
 print("Test 6: each dropdown .change redraws its own plot")
 for p in PREFIXES:
     _, bf = refresh_for(p)
@@ -193,6 +208,7 @@ for p in PREFIXES:
         assert [d._id, "change"] in [list(t) for t in draw.targets]
         upd = draw.fn(single_df, "mean_target_on_mask")
         assert "(n=3)" in upd["title"] and upd["value"] is not None
+        assert upd["x_bin"] > 0 and list(upd["value"].columns) == ["value", "count"]
         assert draw.fn(None, "mean_target_on_mask")["value"] is None
 print("  OK")
 
