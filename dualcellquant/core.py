@@ -339,7 +339,7 @@ def cleanup_mask(mask: np.ndarray, min_obj_size: int) -> np.ndarray:
 
 def run_segmentation(
     target_img: Image.Image,
-    reference_img: Image.Image,
+    reference_img: Image.Image | None,
     seg_source: str,
     seg_channel: int,
     diameter: float,
@@ -368,10 +368,14 @@ def run_segmentation(
     filtering or 0.8 for more permissive).
     """
     tgt = pil_to_numpy(target_img)
-    ref = pil_to_numpy(reference_img)
-    if tgt.shape[:2] != ref.shape[:2]:
-        raise ValueError(f"Image size mismatch: target {tgt.shape[:2]} vs reference {ref.shape[:2]}")
-    seg_arr = tgt if seg_source == "target" else ref
+    if reference_img is None:
+        # Single mode: no Reference, always segment on Target (seg_source ignored)
+        seg_arr = tgt
+    else:
+        ref = pil_to_numpy(reference_img)
+        if tgt.shape[:2] != ref.shape[:2]:
+            raise ValueError(f"Image size mismatch: target {tgt.shape[:2]} vs reference {ref.shape[:2]}")
+        seg_arr = tgt if seg_source == "target" else ref
     seg_gray = extract_single_channel(seg_arr, seg_channel)
     model = get_model(use_gpu)
     result = model.eval(
@@ -488,19 +492,20 @@ def apply_mask(
 def build_selection_mask(
     masks: np.ndarray,
     tgt_mask: np.ndarray,
-    ref_mask: np.ndarray,
+    ref_mask: np.ndarray | None,
     roi_mask: np.ndarray | None = None,
     roi_labels: np.ndarray | None = None,
     exclude_mask: np.ndarray | None = None,
 ) -> np.ndarray:
     """Selection mask used for visualization and measurement in integrate_and_quantify.
 
-    AND of target/reference masks, optionally intersected with an ROI. If roi_labels
+    AND of target/reference masks (just the target mask when ref_mask is None),
+    optionally intersected with an ROI. If roi_labels
     are given (from radial), the outside-of-cell ring assigned to each cell is included;
     ring pixels in `exclude_mask` (saturated outliers) are left out. Inside cells the
     target/reference masks already drop them.
     """
-    and_mask = tgt_mask & ref_mask
+    and_mask = tgt_mask if ref_mask is None else (tgt_mask & ref_mask)
     if roi_mask is not None and roi_labels is not None:
         ex = _valid_exclude(exclude_mask, and_mask.shape)
         keep = ~ex if ex is not None else np.ones_like(and_mask, dtype=bool)
@@ -521,10 +526,10 @@ def build_selection_mask(
 
 def integrate_and_quantify(
     target_img: Image.Image,
-    reference_img: Image.Image,
+    reference_img: Image.Image | None,
     masks: np.ndarray,
     tgt_mask: np.ndarray,
-    ref_mask: np.ndarray,
+    ref_mask: np.ndarray | None,
     tgt_chan: int,
     ref_chan: int,
     pixel_width_um: float,
@@ -544,8 +549,11 @@ def integrate_and_quantify(
     bg_region_mask: np.ndarray | None = None,
     exclude_mask: np.ndarray | None = None,
 ):
-    if masks is None or tgt_mask is None or ref_mask is None:
+    if masks is None or tgt_mask is None:
         raise ValueError("Run previous steps first.")
+    single = reference_img is None
+    if single != (ref_mask is None):
+        raise ValueError("reference_img and ref_mask must be given together or both omitted.")
     # Visualization arrays (0-1) for overlays/ratio
     tgt_vis = preprocess_for_processing(
         target_img, use_native_scale=False,
@@ -554,15 +562,17 @@ def integrate_and_quantify(
         manual_background=manual_tar_bg,
         bg_region_mask=bg_region_mask,
     )
-    ref_vis = preprocess_for_processing(
-        reference_img, use_native_scale=False,
-        bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
-        norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-        manual_background=manual_ref_bg,
-        bg_region_mask=bg_region_mask,
-    )
-    if tgt_vis.shape[:2] != ref_vis.shape[:2]:
-        raise ValueError("Image size mismatch between target and reference")
+    ref_vis = None
+    if not single:
+        ref_vis = preprocess_for_processing(
+            reference_img, use_native_scale=False,
+            bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
+            norm_enable=pp_norm_enable, norm_method=pp_norm_method,
+            manual_background=manual_ref_bg,
+            bg_region_mask=bg_region_mask,
+        )
+        if tgt_vis.shape[:2] != ref_vis.shape[:2]:
+            raise ValueError("Image size mismatch between target and reference")
     # Native arrays (original scale) for measurements
     tgt_nat = preprocess_for_processing(
         target_img, use_native_scale=True,
@@ -571,19 +581,21 @@ def integrate_and_quantify(
         manual_background=manual_tar_bg,
         bg_region_mask=bg_region_mask,
     )
-    ref_nat = preprocess_for_processing(
-        reference_img, use_native_scale=True,
-        bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
-        norm_enable=pp_norm_enable, norm_method=pp_norm_method,
-        manual_background=manual_ref_bg,
-        bg_region_mask=bg_region_mask,
-    )
+    ref_nat = None
+    if not single:
+        ref_nat = preprocess_for_processing(
+            reference_img, use_native_scale=True,
+            bg_enable=pp_bg_enable, bg_radius=pp_bg_radius, bg_mode=bg_mode, bg_dark_pct=bg_dark_pct,
+            norm_enable=pp_norm_enable, norm_method=pp_norm_method,
+            manual_background=manual_ref_bg,
+            bg_region_mask=bg_region_mask,
+        )
     tgt_gray_vis = extract_single_channel(tgt_vis, tgt_chan)
-    ref_gray_vis = extract_single_channel(ref_vis, ref_chan)
+    ref_gray_vis = None if single else extract_single_channel(ref_vis, ref_chan)
     tgt_gray_nat = extract_single_channel(tgt_nat, tgt_chan)
-    ref_gray_nat = extract_single_channel(ref_nat, ref_chan)
-    # Base AND mask (inside cells only)
-    and_mask = tgt_mask & ref_mask
+    ref_gray_nat = None if single else extract_single_channel(ref_nat, ref_chan)
+    # Base AND mask (inside cells only); Single mode: the target mask alone
+    and_mask = tgt_mask if single else (tgt_mask & ref_mask)
     selection_mask = build_selection_mask(masks, tgt_mask, ref_mask, roi_mask, roi_labels, exclude_mask=exclude_mask)
     _ex = _valid_exclude(exclude_mask, and_mask.shape)
     ring_keep = ~_ex if _ex is not None else np.ones_like(and_mask, dtype=bool)
@@ -611,6 +623,11 @@ def integrate_and_quantify(
         if area_and_px == 0:
             mean_t_mem = std_t_mem = sum_t_mem = mean_r_mem = std_r_mem = sum_r_mem = ratio_mean = ratio_sum = ratio_std = np.nan
             ratio_of_means_all = np.nan
+        elif single:
+            mean_t_mem = float(np.mean(tgt_gray_nat[idx]))
+            std_t_mem = float(np.std(tgt_gray_nat[idx]))
+            sum_t_mem = float(np.sum(tgt_gray_nat[idx]))
+            mean_r_mem = std_r_mem = sum_r_mem = ratio_mean = ratio_sum = ratio_std = ratio_of_means_all = np.nan  # dropped from rows
         else:
             mean_t_mem = float(np.mean(tgt_gray_nat[idx]))
             std_t_mem = float(np.std(tgt_gray_nat[idx]))
@@ -632,10 +649,13 @@ def integrate_and_quantify(
         mean_t_whole = float(np.mean(tgt_gray_nat[cell])) if area_cell_px > 0 else np.nan
         std_t_whole = float(np.std(tgt_gray_nat[cell])) if area_cell_px > 0 else np.nan
         sum_t_whole = float(np.sum(tgt_gray_nat[cell])) if area_cell_px > 0 else np.nan
-        mean_r_whole = float(np.mean(ref_gray_nat[cell])) if area_cell_px > 0 else np.nan
-        std_r_whole = float(np.std(ref_gray_nat[cell])) if area_cell_px > 0 else np.nan
-        sum_r_whole = float(np.sum(ref_gray_nat[cell])) if area_cell_px > 0 else np.nan
-        rows.append({
+        if not single:
+            mean_r_whole = float(np.mean(ref_gray_nat[cell])) if area_cell_px > 0 else np.nan
+            std_r_whole = float(np.std(ref_gray_nat[cell])) if area_cell_px > 0 else np.nan
+            sum_r_whole = float(np.sum(ref_gray_nat[cell])) if area_cell_px > 0 else np.nan
+        else:
+            mean_r_whole = std_r_whole = sum_r_whole = np.nan  # dropped from rows
+        row = {
             "label": int(lab),
             "area_cell_px": area_cell_px,
             "area_cell_um2": area_cell_um2,
@@ -657,7 +677,11 @@ def integrate_and_quantify(
             "sum_reference_whole": sum_r_whole,
             "mean_reference_whole": mean_r_whole,
             "std_reference_whole": std_r_whole,
-        })
+        }
+        if single:
+            for k in [k for k in row if "reference" in k or "ratio" in k]:
+                del row[k]
+        rows.append(row)
     df = pd.DataFrame(rows).sort_values("label")
     if "label" in df.columns:
         df = df[["label"] + [c for c in df.columns if c != "label"]]
@@ -665,10 +689,14 @@ def integrate_and_quantify(
     df.to_csv(tmp_csv.name, index=False)
     overlay_tar = colorize_overlay(tgt_gray_vis, masks, selection_mask)
     overlay_tar = annotate_ids(overlay_tar, masks)
-    overlay_ref = colorize_overlay(ref_gray_vis, masks, selection_mask)
-    overlay_ref = annotate_ids(overlay_ref, masks)
+    overlay_ref = None
+    if not single:
+        overlay_ref = colorize_overlay(ref_gray_vis, masks, selection_mask)
+        overlay_ref = annotate_ids(overlay_ref, masks)
     and_tiff = save_bool_mask_tiff(selection_mask, "and_mask")
     tgt_on_and = Image.fromarray((np.clip(np.where(selection_mask, tgt_gray_vis, 0.0), 0, 1) * 255).astype(np.uint8))
+    if single:
+        return overlay_tar, None, and_tiff, df, tmp_csv.name, tgt_on_and, None, None
     ref_on_and = Image.fromarray((np.clip(np.where(selection_mask, ref_gray_vis, 0.0), 0, 1) * 255).astype(np.uint8))
     eps = max(1e-12, float(ratio_ref_epsilon))
     ratio_img = (tgt_gray_vis + eps) / (ref_gray_vis + eps)
